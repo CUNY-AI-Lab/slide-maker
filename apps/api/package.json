@@ -29,7 +29,7 @@
     "drizzle-orm": "^0.38.0",
     "hono": "^4.7.0",
     "lucia": "^3.2.0",
-    "mammoth": "^1.7.2",
+    "mammoth": "^1.12.3",
     "nodemailer": "^10.0.6",
     "pdf-parse": "^1.1.1",
     "rate-limiter-flexible": "^10.0.1",
