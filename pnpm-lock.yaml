@@ -13,7 +13,7 @@ overrides:
   dompurify: 3.4.17
   drizzle-orm: 0.45.4
   fast-xml-builder: 1.1.7
-  hono: 4.12.25
+  hono: 4.13.26
   linkify-it: 5.0.2
   lodash: 4.18.1
   markdown-it: 14.3.3
@@ -65,7 +65,7 @@ importers:
         version: 0.6.4
       '@hono/node-server':
         specifier: ^1.19.11
-        version: 1.19.11(hono@4.12.25)
+        version: 1.19.11(hono@4.13.26)
       '@lucia-auth/adapter-drizzle':
         specifier: ^1.1.0
         version: 1.1.0(drizzle-orm@0.45.4(@types/better-sqlite3@7.6.13)(better-sqlite3@11.10.0)(gel@2.2.0))(lucia@3.2.2)
@@ -91,8 +91,8 @@ importers:
         specifier: 0.45.4
         version: 0.45.4(@types/better-sqlite3@7.6.13)(better-sqlite3@11.10.0)(gel@2.2.0)
       hono:
-        specifier: 4.12.25
-        version: 4.12.25
+        specifier: 4.13.26
+        version: 4.13.26
       lucia:
         specifier: ^3.2.0
         version: 3.2.2
@@ -912,7 +912,7 @@ packages:
     resolution: {integrity: sha512-dr8/3zEaB+p0D2n/IUrlPF1HZm586qgJNXK1a9fhg/PzdtkK7Ksd5l312tJX2yBuALqDYBlG20QEbayqPyxn+g==}
     engines: {node: '>=18.14.1'}
     peerDependencies:
-      hono: 4.12.25
+      hono: 4.13.26
 
   '@isaacs/cliui@8.0.2':
     resolution: {integrity: sha512-O8jcjabXaleOG9DQ0+ARXWZBTfnP4WNAqzuiJK7ll44AmxGKv/J2M4TPjxjY3znBCfvBXFzucm1twdyFybFqEA==}
@@ -2030,8 +2030,8 @@ packages:
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
-  hono@4.12.25:
-    resolution: {integrity: sha512-2NFaIyNVgJmBs/ecmtGzlmluTFs5cHEWGTdu0t1HBwYzoGXOL5nUQBRMXsXWla5i4KkG//QMzVP88m1+I3fdAQ==}
+  hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
   htmlparser2@10.1.0:
@@ -3184,9 +3184,9 @@ snapshots:
   '@esbuild/win32-x64@0.27.4':
     optional: true
 
-  '@hono/node-server@1.19.11(hono@4.12.25)':
+  '@hono/node-server@1.19.11(hono@4.13.26)':
     dependencies:
-      hono: 4.12.25
+      hono: 4.13.26
 
   '@isaacs/cliui@8.0.2':
     dependencies:
@@ -4259,7 +4259,7 @@ snapshots:
 
   graceful-fs@4.2.11: {}
 
-  hono@4.12.25: {}
+  hono@4.13.26: {}
 
   htmlparser2@10.1.0:
     dependencies:
