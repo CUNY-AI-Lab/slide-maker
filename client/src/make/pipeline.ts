@@ -1,7 +1,7 @@
 // Making a deck: outline, then the look with the first slide, then the other slides a few at a time,
 // each laid out, frozen, checked, pictured and repaired. Every finished slide is saved on its own.
-import type { Asset, ContentPart, Deck, ModelChoice, Slide, Source } from "../../../shared/types";
-import { api } from "../api";
+import type { Asset, ContentPart, Deck, ModelChoice, ModelTask, Slide, Source } from "../../../shared/types";
+import { api, messageOf } from "../api";
 import { cleanFragment } from "../engine/clean";
 import { checkSlide } from "../engine/check";
 import { verifyClaims } from "../engine/facts";
@@ -99,101 +99,103 @@ export class Maker {
   private get deck() { return this.store.deck; }
   private get options() { return this.store.drawOptions(true); }
 
-  private async call(...args: Parameters<typeof ask>) {
-    const answer = await ask(...args);
+  private async call(task: ModelTask, input: string | ContentPart[], signal = this.abort.signal) {
+    const answer = await ask(task, this.model.id, input, signal);
+    signal.throwIfAborted();
     this.store.addSpend(answer.cost);
     return answer.text;
   }
 
-  /** Makes every slide that is not ready. Stopping, or running out of allowance, keeps what is done. */
+  /** The first failure stops the queue and all in-flight work. Only Stop cancels the caller's signal. */
   async run(): Promise<void> {
-    const { signal } = this.abort;
+    const failure = new AbortController();
+    const signal = AbortSignal.any([this.abort.signal, failure.signal]);
+    if (signal.aborted) return;
+    // Image decoding and layout can outlive a request. Release the UI immediately, and
+    // guard writes below so a late result cannot change a slide after Stop or a retry.
+    const stopped = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    const make = async (id: string, first = false) => {
+      const slide = this.store.slide(id);
+      if (!slide || signal.aborted || this.store.busy[id] || slide.state === "ready") return;
+      this.store.setBusy(id, "Designing");
+      this.store.patchSlide(id, { state: "making" }, null);
+      try {
+        await Promise.race([this.design(slide, first, signal), stopped]);
+      } catch (error) {
+        if (!signal.aborted && this.store.slide(id)) {
+          const number = this.deck.slides.findIndex((s) => s.id === id) + 1;
+          const checking = this.store.slide(id)?.state === "ready";
+          const action = checking ? "Could not check" : "Could not make";
+          failure.abort(isQuota(error) ? error : new Error(`${action} slide ${number}. ${messageOf(error)}`, { cause: error }));
+          if (!checking && !isQuota(error)) this.store.patchSlide(id, { state: "failed" }, null);
+        }
+      } finally {
+        // Stop, quota and cancelled siblings revert only unfinished work. A failure
+        // during a final check must never send the finished slide back to the queue.
+        if (this.store.slide(id)?.state === "making") this.store.patchSlide(id, { state: slide.state }, null);
+        this.store.setBusy(id, null);
+      }
+    };
     try {
-      // A slide left "making" by a closed tab starts again.
-      const todo = () => this.deck.slides.filter((s) => s.state !== "ready" && !this.store.busy[s.id]);
-      if (!this.deck.css && todo()[0]) await this.first(todo()[0] as Slide);
-      const queue = todo();
-      let stop: unknown = null;
-      await Promise.all(
-        Array.from({ length: AT_ONCE }, async () => {
-          for (let next = queue.shift(); next && !stop && !signal.aborted; next = queue.shift()) {
-            try {
-              await this.one(next);
-            } catch (error) {
-              if (isQuota(error) || signal.aborted) stop = error;
-            }
-          }
-        }),
-      );
-      if (stop && !signal.aborted) throw stop;
+      // A closed tab can leave an interrupted job, or a completed slide from an older
+      // version marked unfinished when its check ran out of allowance.
+      for (const s of this.deck.slides) {
+        if (!this.store.busy[s.id] && s.state !== "ready" && (s.html || s.state === "making"))
+          this.store.patchSlide(s.id, { state: s.html ? "ready" : "planned" }, null);
+      }
+      const queue = this.deck.slides.filter((s) => s.state !== "ready" && !this.store.busy[s.id]).map((s) => s.id);
+      const first = this.deck.css ? undefined : queue.shift();
+      if (first) await make(first, true);
+      await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+        while (!signal.aborted) {
+          const id = queue.shift();
+          if (!id) break;
+          await make(id);
+        }
+      }));
+      if (failure.signal.aborted) throw failure.signal.reason;
     } finally {
-      for (const s of this.deck.slides) if (s.state === "making") this.store.patchSlide(s.id, { state: s.html ? "ready" : "planned" }, null);
-      await this.store.flush();
+      this.store.finishGeneration();
+      // Saving has its own progress, failure and retry controls.
+      void this.store.flush();
     }
   }
 
-  private async work(slide: Slide, job: () => Promise<void>): Promise<void> {
-    this.store.setBusy(slide.id, "Designing");
-    this.store.patchSlide(slide.id, { state: "making" }, null);
-    try {
-      await job();
-    } catch (error) {
-      if (!this.abort.signal.aborted) this.store.patchSlide(slide.id, { state: isQuota(error) ? "planned" : "failed" }, null);
-      throw error;
-    } finally {
-      this.store.setBusy(slide.id, null);
-    }
-  }
-
-  private async first(slide: Slide): Promise<void> {
-    await this.work(slide, async () => {
-      const { brief, sources, assets, slides } = this.deck;
-      const text = `<request>\n${brief}\n</request>\n\n${material(sources, assets)}\n\n<outline title="${this.deck.title}">\n${outlineText(slides)}\n</outline>\n\nDesign the look, and slide ${slides.indexOf(slide) + 1}.`;
-      const answer = await this.call("first", this.model.id, this.model.images && assets.length ? [{ type: "text", text }, ...(await imageParts(assets, this.options.assetUrl))] : text, this.abort.signal);
-      const look = parseLook(answer);
-      const raw = parseSection(answer);
-      if (!look || !raw) throw new Error("The model did not return a slide. Try again.");
-      this.store.change((d) => ({ ...d, css: `${look.css}${look.note ? `\n/* ${look.note.replace(/\*\//gu, "")} */` : ""}`, vars: { ...DEFAULT_VARS, ...look.vars } }), null);
-      await this.accept(slide.id, raw);
-    });
-  }
-
-  private async one(slide: Slide): Promise<void> {
-    await this.work(slide, async () => {
-      const { brief, sources, assets, slides } = this.deck;
-      const n = slides.findIndex((s) => s.id === slide.id) + 1;
-      const sample = slides.find((s) => s.state === "ready" && s.html);
-      const text = `<request>\n${brief}\n</request>\n\n${material(sources, assets)}\n\n${lookText(this.deck, sample)}\n\n<outline title="${this.deck.title}">\n${outlineText(slides)}\n</outline>\n\nMake slide ${n}: ${slide.title}\n${slide.plan}`;
-      const raw = parseSection(await this.call("slide", this.model.id, this.model.images && assets.length ? [{ type: "text", text }, ...(await imageParts(assets, this.options.assetUrl))] : text, this.abort.signal));
-      if (!raw) throw new Error("The model did not return a slide. Try again.");
-      await this.accept(slide.id, raw);
-    });
-  }
-
-  /** Shows a slide as soon as it is laid out, then checks it with its picture and repairs it, at most twice. */
-  private async accept(id: string, raw: RawSlide): Promise<void> {
-    let done = await finish(this.deck, raw, this.options, this.deck.sources);
+  private async design(slide: Slide, first: boolean, signal: AbortSignal): Promise<void> {
+    const { brief, sources, assets, slides } = this.deck;
+    const n = slides.findIndex((s) => s.id === slide.id) + 1;
+    const sample = slides.find((s) => s.state === "ready" && s.html);
+    const style = first ? "" : `${lookText(this.deck, sample)}\n\n`;
+    const task = first ? `Design the look, and slide ${n}.` : `Make slide ${n}: ${slide.title}\n${slide.plan}`;
+    const text = `<request>\n${brief}\n</request>\n\n${material(sources, assets)}\n\n${style}<outline title="${this.deck.title}">\n${outlineText(slides)}\n</outline>\n\n${task}`;
+    const answer = await this.call(first ? "first" : "slide", this.model.images && assets.length ? [{ type: "text", text }, ...(await imageParts(assets, this.options.assetUrl))] : text, signal);
+    const look = first ? parseLook(answer) : null;
+    const raw = parseSection(answer);
+    if (!raw || (first && !look)) throw new Error("The model did not return a slide. Try again.");
+    const design = look ? { css: `${look.css}${look.note ? `\n/* ${look.note.replace(/\*\//gu, "")} */` : ""}`, vars: { ...DEFAULT_VARS, ...look.vars } } : undefined;
+    let done = await finish(design ?? this.deck, raw, this.options, this.deck.sources);
+    const id = slide.id;
+    if (signal.aborted || this.store.slide(id)?.state !== "making") return;
+    if (!done.html.trim()) throw new Error("The model returned an empty slide. Try again.");
+    if (design) this.store.change((d) => ({ ...d, ...design }), null);
     this.store.patchSlide(id, (s) => ({ html: done.html, css: done.css, bg: done.bg, flags: done.flags, title: s.title || raw.title, state: "ready" }), null);
     for (let round = 0; round < 2 && (round === 0 || done.flags.length); round++) {
-      const slide = this.store.slide(id);
-      if (!slide || this.abort.signal.aborted) return;
+      const current = this.store.slide(id);
+      if (!current || signal.aborted) return;
       this.store.setBusy(id, "Checking");
-      const better = await this.repair(slide, done).catch((error: unknown) => {
-        if (isQuota(error)) throw error;
-        return null;
-      });
+      const better = await this.repair(current, done, signal);
       const now = this.store.slide(id);
-      if (!better || !now) break;
-      // The person may have edited this slide meanwhile: their version is what the repair is merged into.
+      if (signal.aborted || !better || !now) break;
+      // Merge edits made during the request. If another edit lands during layout, prefer it.
       done = await finish(this.deck, better, this.options, this.deck.sources, { old: now });
-      if (done.flags.length > slide.flags.length) break;
+      if (signal.aborted || this.store.slide(id)?.html !== now.html || !done.html.trim() || done.flags.length > current.flags.length) break;
       this.store.patchSlide(id, { html: done.html, css: done.css, bg: done.bg, flags: done.flags }, null);
     }
   }
 
-  private async repair(slide: Slide, done: Finished): Promise<RawSlide | null> {
+  private async repair(slide: Slide, done: Finished, signal = this.abort.signal): Promise<RawSlide | null> {
     const text = `${lookText(this.deck, undefined)}\n\n<slide>\n<style>${slide.css}</style>\n<section class="slide" style="${slide.bg}">${slide.html}</section>\n</slide>\n\nMeasured faults:\n${done.flags.join("\n") || "none"}`;
-    const answer = await this.call("fix", this.model.id, done.shot && this.model.images ? [{ type: "text", text }, { type: "image_url", image_url: { url: done.shot } }] : text, this.abort.signal);
+    const answer = await this.call("fix", done.shot && this.model.images ? [{ type: "text", text }, { type: "image_url", image_url: { url: done.shot } }] : text, signal);
     return parseSection(answer);
   }
 
@@ -205,7 +207,7 @@ export class Maker {
       const { sources, assets } = this.deck;
       const text = `${material(sources, assets)}\n\n${lookText(this.deck, undefined)}\n\n<slide title="${slide.title}">\n<style>${slide.css}</style>\n<section class="slide" style="${slide.bg}">${slide.html}</section>\n</slide>\n\n${target ? `The request is about the piece with data-id="${target}". Change only that piece.\n` : ""}<request>\n${request}\n</request>`;
       const shot = this.model.images ? (await finish(this.deck, slide, this.options, sources)).shot : null;
-      const raw = parseSection(await this.call("edit", this.model.id, shot ? [{ type: "text", text }, { type: "image_url", image_url: { url: shot } }] : text, this.abort.signal));
+      const raw = parseSection(await this.call("edit", shot ? [{ type: "text", text }, { type: "image_url", image_url: { url: shot } }] : text));
       if (!raw) throw new Error("The model did not return a slide. Try again.");
       const now = this.store.slide(slideId);
       if (!now) throw new Error("This slide was deleted.");
@@ -227,7 +229,7 @@ export class Maker {
   async planDeck(request: string): Promise<{ vars: Record<string, string>; slides: Array<{ id: string; ask: string }>; say: string }> {
     const words = (html: string) => new DOMParser().parseFromString(html.replace(/<\/(h\d|p|li|div|text)>/gu, " | "), "text/html").body.textContent?.replace(/\s+/gu, " ").trim() ?? "";
     const text = `<properties>${Object.entries(this.deck.vars).map(([k, v]) => `${k}: ${v}`).join("; ")}</properties>\n<slides>\n${this.deck.slides.filter((s) => s.state === "ready").map((s, i) => `<slide id="${s.id}" n="${i + 1}" title="${s.title}">${words(s.html)}</slide>`).join("\n")}\n</slides>\n<request>\n${request}\n</request>`;
-    const plan = parseJson<{ vars?: Record<string, string>; slides?: Array<{ id: string; ask: string }>; say?: string }>(await this.call("deck", this.model.id, text, this.abort.signal));
+    const plan = parseJson<{ vars?: Record<string, string>; slides?: Array<{ id: string; ask: string }>; say?: string }>(await this.call("deck", text));
     return { vars: plan.vars ?? {}, slides: (plan.slides ?? []).filter((s) => this.store.slide(s.id) && s.ask), say: plan.say ?? "" };
   }
 }

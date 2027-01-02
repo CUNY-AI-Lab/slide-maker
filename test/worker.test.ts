@@ -37,6 +37,23 @@ describe("decks", () => {
     expect(deck.slides[0]?.html).toContain("1492");
   });
 
+  it("saves private planning drafts through interruptions and checks their limits", async () => {
+    const env = await makeEnv();
+    const id = await newDeck(env);
+    const url = api(`/decks/${id}`);
+    const pair = { question: "Which class?", answer: "Seminar" };
+    const planning = { questions: [pair], previous: [{ question: "Why?", answer: "" }], wish: "Two slides", pending: true, problem: "", searchNote: "" };
+    const save = (meta: unknown) => call(url, { method: "PATCH", body: { baseRev: 2, meta }, env });
+    for (const invalid of [null, { ...planning, questions: [pair, pair, pair] }, { ...planning, previous: [null] }, { ...planning, wish: "x".repeat(10_001) }]) {
+      expect((await save({ planning: invalid })).status).toBe(400);
+    }
+    expect((await save({ editDraft: { words: "Private", scope: "invalid" } })).status).toBe(400);
+    expect((await save({ planning, generationStarted: false })).status).toBe(200);
+    expect(await (await call(url, { env })).json()).toMatchObject({ planning, rev: 3, generationStarted: false });
+    expect((await call(url, { method: "PATCH", body: { baseRev: 3, meta: { generationStarted: true } }, env })).status).toBe(200);
+    expect(await (await call(url, { env })).json()).toMatchObject({ planning, rev: 4, generationStarted: true });
+  });
+
   it("keeps long sources whole and drops removed slides", async () => {
     const env = await makeEnv();
     const id = await newDeck(env, [slide(), slide({ id: "s2" })]);
@@ -74,6 +91,8 @@ describe("public decks", () => {
   it("can be read without signing in, without notes or marks, until unpublished", async () => {
     const env = await makeEnv({ ASSETS: assets() });
     const id = await newDeck(env);
+    const planning = { questions: [], previous: [{ question: "Private question", answer: "Private draft" }], wish: "Private change", pending: false, problem: "", searchNote: "" };
+    expect((await call(api(`/decks/${id}`), { method: "PATCH", body: { baseRev: 2, meta: { planning, editDraft: { words: "Private request", scope: "slide" } } }, env })).status).toBe(200);
     const { publicId } = (await (await call(api(`/decks/${id}/publish`), { method: "POST", env })).json()) as { publicId: string };
     const url = `/slides/p/${publicId}`;
     const page = await call(url, { as: null, env });
@@ -82,7 +101,7 @@ describe("public decks", () => {
     expect(page.headers.get("x-robots-tag")).toBe("noindex");
     const data = await (await call(`${url}/deck.json`, { as: null, env })).text();
     expect(data).toContain("1492");
-    for (const hidden of ["private notes", "secret source", "data-claim", "S1"]) expect(data).not.toContain(hidden);
+    for (const hidden of ["private notes", "secret source", "data-claim", "S1", "Private question", "Private draft", "Private change", "planning", "Private request", "editDraft"]) expect(data).not.toContain(hidden);
     expect((await call(api(`/decks/${id}/publish`), { method: "DELETE", env })).status).toBe(204);
     expect((await call(`${url}/deck.json`, { as: null, env })).status).toBe(404);
     expect((await call(url, { as: null, env })).status).toBe(404);

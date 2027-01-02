@@ -1,0 +1,173 @@
+/* The start screen fits in one column, including long file names and model choices. */
+.home .home-head {
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  margin-block-end: clamp(var(--s6), 6vh, var(--s16));
+}
+.home .home-head a { display: flex; align-items: center; min-height: var(--touch); }
+.home .home-head img { max-width: 100%; }
+.home > main, .home .composer, .home .decks { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.home .intro { display: grid; gap: var(--s2); }
+.home .intro p { color: var(--ink-2); max-width: var(--measure); }
+.home .brief-label { font-weight: var(--w-bold); margin-bottom: calc(-1 * var(--s2)); }
+.home .composer { border-radius: var(--r-lg); }
+.home .composer > textarea {
+  border: 1px solid var(--field-border);
+  border-radius: var(--r-control);
+  padding: var(--s3);
+  min-height: 8rem;
+  background: var(--field-bg);
+  font-size: var(--t-md);
+}
+.home .composer > textarea::placeholder { color: var(--ink-2); opacity: 1; }
+.home .composer:focus-within:not(.over) { box-shadow: var(--lift-1); }
+.home .composer > textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.home .composer-row .model-picker { min-width: 0; flex: 1 1 16rem; max-width: 100%; }
+.home .model-picker select { flex: 1; min-width: 0; max-width: 100%; font-size: var(--t-md); }
+.home .choice legend, .home .choice label { max-width: 100%; }
+.home .choice label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.home .choice input { margin-top: var(--s1); }
+.home .check, .dialog-body .check { min-height: var(--touch); font-size: var(--t-md); }
+.home .start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--s4);
+}
+.home .decks { margin-top: var(--s3); }
+.home .decks li > a:first-child { display: flex; align-items: center; min-width: 0; min-height: var(--touch); }
+.home .decks a.chip { min-height: var(--touch); }
+.home .files small { font-size: var(--t-sm); color: var(--ink-2); }
+.home .files li.bad { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1); padding-block: var(--s2); }
+.home .files li.bad small { grid-column: 1; }
+.home .files li.bad button { grid-column: 2; grid-row: 1 / 3; }
+.home .btn, .dialog .btn, .show .btn, .speaker .btn { min-height: var(--touch); white-space: normal; overflow-wrap: anywhere; }
+.home .only-icon, .dialog .only-icon, .show .only-icon { width: var(--touch); }
+
+@media (max-width: 42rem) {
+  div.home {
+    padding: max(var(--s3), env(safe-area-inset-top)) max(var(--s4), env(safe-area-inset-right))
+      max(var(--s8), env(safe-area-inset-bottom)) max(var(--s4), env(safe-area-inset-left));
+  }
+  .home .home-head { gap: 0 var(--s2); margin-bottom: var(--s4); }
+  .home .home-head .grow { display: none; }
+  .home .home-head img { width: min(39vw, 9rem); height: auto; }
+  .home .home-head .quiet-text { flex-basis: 100%; }
+  .home > main { gap: var(--s4); }
+  .home .composer { padding: var(--s4); gap: var(--s3); }
+  .home .composer-row { gap: var(--s2); }
+  .home .start-actions { padding-top: var(--s3); gap: var(--s1); }
+  .home .start-actions .btn { flex: 1 1 14rem; }
+  .home .decks li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .home .decks li > a:first-child { grid-column: 1 / 3; }
+  .home .decks li > .quiet-text { grid-column: 1 / 3; }
+  .home .decks li > .btn { grid-column: 3; grid-row: 1; justify-self: end; }
+  .home .decks li > .chip { grid-column: 3; grid-row: 2; }
+}
+@media (max-width: 30rem) {
+  .home .composer-row .model-picker { flex-direction: column; align-items: stretch; gap: var(--s1); flex-basis: 100%; }
+  .home .composer-row .btn { width: 100%; }
+}
+
+/* An open disclosure stays inside the visible viewport, including in short landscape views. */
+details.menu .menu-list {
+  position: fixed;
+  inset: auto;
+  width: 18rem;
+  min-width: 0;
+  max-width: calc(100vw - var(--s4));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+details.menu .menu-list > button { min-height: var(--touch); align-content: center; }
+details.menu .menu-list > button:focus-visible { background: var(--surface-3); }
+details.menu .swatches { flex-wrap: wrap; }
+details.menu .swatches button { width: var(--touch); height: var(--touch); }
+details.menu .inline { flex-wrap: wrap; }
+
+dialog.dialog { overscroll-behavior: contain; scroll-padding-block: var(--s3); }
+dialog .dialog-body, dialog .dialog-body form, dialog .dialog-body > div:not(.row) {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+dialog .dialog-body .field { grid-template-columns: minmax(0, 1fr); }
+dialog .dialog-body .public-link > input { min-width: 0; flex: 1 1 12rem; }
+dialog .dialog-body .tray { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); }
+dialog .tray button { overflow: hidden; }
+@media (max-width: 36rem), (max-height: 28rem) {
+  dialog.dialog { width: calc(100% - var(--s6)); max-height: calc(100dvh - var(--s6)); }
+  dialog .dialog-body { padding: var(--s4); gap: var(--s3); }
+  dialog .dialog-body .public-link > input { flex-basis: 100%; }
+  dialog .dialog-body .row.end .btn { flex: 1 1 auto; }
+}
+
+/* Presenters on touch screens need a way back without a hardware Escape key. */
+.show nav.show-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: var(--s1) max(var(--s2), env(safe-area-inset-right)) max(var(--s1), env(safe-area-inset-bottom)) max(var(--s2), env(safe-area-inset-left));
+}
+.show:fullscreen nav.show-bar { display: flex; }
+.show-bar [role="status"] { font-variant-numeric: tabular-nums; }
+.show .show-text {
+  flex: 1;
+  overflow: auto;
+  background: var(--surface-1);
+  padding: clamp(var(--s4), 6vw, var(--s16));
+  font-size: var(--t-lg);
+}
+.show .show-text:focus-visible { outline-offset: -3px; }
+.show-text .slide-text { max-width: var(--measure); margin-inline: auto; }
+p.slide-text {
+  -webkit-user-select: text;
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: var(--lh-prose);
+}
+.show .show-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 280px));
+  padding: var(--s4);
+  background: var(--canvas);
+}
+.show .show-grid button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--s2);
+  min-width: 0;
+  font: var(--w-bold) var(--t-md) / var(--lh-body) var(--sans);
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.show .show-grid button:focus-visible { outline: 3px dashed var(--focus); outline-offset: 3px; }
+.show .embed-ask { overflow: auto; place-content: safe center; overflow-wrap: anywhere; }
+.show .embed-ask:focus-visible { outline: 3px solid white; outline-offset: -4px; }
+@media (max-width: 38rem) {
+  .show nav.show-bar { gap: var(--s1); }
+  .show .show-bar .btn { padding-inline: var(--s1); }
+  .show .show-bar .toggle-text { min-width: var(--touch); }
+  .show .toggle-text .icon, .show .toggle-text span span { display: none; }
+  .show .show-grid { padding: var(--s3); }
+}
+
+main.speaker { grid-template: minmax(12rem, 1fr) minmax(8rem, 30dvh) auto / minmax(0, 1fr) minmax(0, 20rem); }
+.speaker .speaker-notes { overflow-wrap: anywhere; }
+.speaker .speaker-next { min-width: 0; }
+.speaker aside { grid-template-columns: minmax(0, 1fr); }
+.speaker nav { grid-column: 1 / -1; justify-content: center; }
+@media (max-width: 54rem), (max-height: 40rem) {
+  main.speaker { grid-template: auto minmax(8rem, 1fr) auto auto / minmax(0, 1fr); height: auto; min-height: 100dvh; }
+  .speaker .speaker-now { width: min(100%, 68vh); aspect-ratio: 16 / 9; justify-self: center; }
+  .speaker .speaker-notes { grid-row: 2; font-size: var(--t-lg); max-height: 45dvh; }
+  .speaker aside { grid-row: 3; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .speaker aside .row { grid-row: 1 / 3; align-content: center; }
+  .speaker aside .btn { padding-inline: var(--s1); }
+  .speaker .clock { font-size: var(--t-xl); }
+  .speaker nav { position: sticky; bottom: 0; background: var(--canvas); padding-block: var(--s2) max(var(--s2), env(safe-area-inset-bottom)); }
+}

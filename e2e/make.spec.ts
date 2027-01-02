@@ -75,6 +75,9 @@ test("plans, makes, edits by hand, undoes, asks, publishes", async ({ page, cont
   // Everything survives a reload.
   await expect(page.locator(".save")).toHaveText("Saved");
   await page.reload();
+  await expect(page.locator(".thumb").nth(1)).toHaveAttribute("aria-current", "true");
+  await expect(page.locator(".canvas-host [data-id=wages] svg")).toHaveAttribute("aria-label", /1850 50%/);
+  await page.locator(".thumb").first().click();
   await expect(title(page)).toHaveText("My own words");
 
   // Public page: no sign-in, no notes, no sources.

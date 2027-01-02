@@ -7,7 +7,7 @@ import type { DrawOptions } from "./engine/slide";
 
 interface Snapshot { slides: Slide[]; meta: DeckMeta }
 export type SaveState = "saved" | "saving" | "unsaved" | "stale" | "failed";
-const META: Array<keyof DeckMeta> = ["title", "brief", "css", "vars", "model", "search", "indexable", "sources", "assets", "importNotes"];
+const META: Array<keyof DeckMeta> = ["title", "brief", "css", "vars", "model", "search", "indexable", "sources", "assets", "importNotes", "planning", "generationStarted", "editDraft"];
 const metaOf = (d: Deck): DeckMeta => Object.fromEntries(META.map((k) => [k, d[k]])) as unknown as DeckMeta;
 /** What undo brings back. Sources, images and the address settings are not part of the slides' history. */
 const UNDOABLE: Array<keyof DeckMeta> = ["title", "css", "vars"];
@@ -86,6 +86,29 @@ export class DeckStore {
     this.deck = { ...this.deck, ...Object.fromEntries(UNDOABLE.map((k) => [k, snap.meta[k]])), slides: snap.slides };
     this.lastTag = "";
     this.queueSave();
+    this.emit();
+  }
+  /** Reconcile snapshots recorded while the person wrote notes or edited a finished slide.
+   * Undoing that edit must not roll other slides back to "making", or undo their design. */
+  finishGeneration(): void {
+    const current = new Map(this.deck.slides.map((s) => [s.id, s]));
+    for (const snapshot of [...this.past, ...this.future]) {
+      snapshot.slides = snapshot.slides.map((old) => {
+        const now = current.get(old.id);
+        if (!now || old.state === "ready") return old;
+        return { ...now, notes: old.notes };
+      });
+      if (!snapshot.meta.css && this.deck.css) {
+        snapshot.meta.css = this.deck.css;
+        snapshot.meta.vars = this.deck.vars;
+      }
+    }
+  }
+  /** Once generation starts, undo must not replace a made slide with a planning snapshot. */
+  clearHistory(): void {
+    this.past = [];
+    this.future = [];
+    this.lastTag = "";
     this.emit();
   }
   undo = () => this.step(this.past, this.future);

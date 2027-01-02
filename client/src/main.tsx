@@ -25,7 +25,7 @@ function App() {
       {signIn && <div className="banner" role="alert">Your CUNY sign-in has ended. <a href={signIn} target="_blank" rel="noopener">Sign in again in a new tab</a>, then come back: this page keeps your work. <button type="button" className="link" onClick={() => setSignIn("")}>Dismiss</button></div>}
       {error && !session && <Problem>{error}</Problem>}
       <Suspense fallback={<Working>Opening…</Working>}>
-        {deck ? deck[2] ? <Speaker id={deck[1] as string} /> : <Editor key={deck[1]} id={deck[1] as string} session={s} refresh={load} /> : <Home session={session} />}
+        {deck ? deck[2] ? <Speaker id={deck[1] as string} /> : !session && !error ? <Working>Opening the presentation…</Working> : <Editor key={deck[1]} id={deck[1] as string} session={s} refresh={load} /> : <Home session={session} />}
       </Suspense>
     </>
   );

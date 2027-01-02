@@ -1,7 +1,7 @@
 // Quick changes to the selected piece.
 import { useEffect, useState, type RefObject } from "react";
 import { parseColor } from "../engine/check";
-import { Button } from "../ui/bits";
+import { Button, Menu } from "../ui/bits";
 import type { CanvasHandle } from "./Canvas";
 import { fontSize, kindOf, setStyle, voice } from "./pieces";
 
@@ -10,13 +10,10 @@ export const toHex = (value: string) => { const c = parseColor(value); return c 
 
 export function Colors({ label, value, vars, pick }: { label: string; value: string; vars: Record<string, string>; pick: (v: string) => void }) {
   return (
-    <details className="menu colors">
-      <summary className="btn quiet" aria-label={label} title={label}><i style={{ background: value }} /></summary>
-      <div className="menu-list">
+    <Menu label={label} kind="quiet" className="colors" trigger={<i style={{ background: value }} />} closeOnAction={false}>
         <div className="swatches">{Object.entries(NAMES).filter(([k]) => vars[k]).map(([k, name]) => <button key={k} type="button" title={name} aria-label={name} style={{ background: vars[k] }} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(`var(${k})`)} />)}</div>
         <label className="inline">Another color<input type="color" value={value} onChange={(e) => pick(e.target.value)} /></label>
-      </div>
-    </details>
+    </Menu>
   );
 }
 
@@ -33,15 +30,16 @@ export function Format({ canvas, selected, vars, version }: { canvas: RefObject<
     const t = requestAnimationFrame(read);
     return () => cancelAnimationFrame(t);
   }, [selected, version]);
-  if (!look || !selected) return <div className="format empty"><span className="quiet-text">Select something on the slide to change it. Double-click text to write.</span></div>;
+  if (!look || !selected) return <div className="format empty"><span className="quiet-text">Select a piece to change it. Choose Edit text or press Enter to write.</span></div>;
   const typing = () => canvas.current?.piece()?.isContentEditable;
   const set = (prop: string, value: string) => canvas.current?.change((p) => setStyle(p, prop, value));
   // While writing, bold and italic apply to the words marked; otherwise to the whole piece.
   const mark = (command: "bold" | "italic", prop: string, value: string) => (typing() ? document.execCommand(command) : set(prop, value));
   const text = look.kind === "text";
   return (
-    <div className="format" role="toolbar" aria-label="Change the selected piece">
+    <div className="format" role="group" aria-label="Change the selected piece">
       {text && <>
+        <Button kind="quiet" onClick={() => canvas.current?.edit()}>Edit text</Button>
         <label className="size"><span className="sr">Text size</span><input type="number" min={8} max={400} key={`${selected}${look.size}`} defaultValue={look.size} onBlur={(e) => Number(e.target.value) !== look.size && Number(e.target.value) >= 8 && set("font-size", `${Number(e.target.value)}px`)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} /></label>
         <Button kind="quiet" className="b" label="Bold" on={look.bold} onMouseDown={(e) => e.preventDefault()} onClick={() => mark("bold", "font-weight", look.bold ? "400" : "700")}>B</Button>
         <Button kind="quiet" className="i" label="Italic" on={look.italic} onMouseDown={(e) => e.preventDefault()} onClick={() => mark("italic", "font-style", look.italic ? "normal" : "italic")}>I</Button>
