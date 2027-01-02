@@ -20,9 +20,10 @@ export function parseJson<T>(answer: string): T {
   }
 }
 
-export interface RawSlide { html: string; css: string; bg: string; notes: string; title: string }
+export interface RawSlide { html: string; css: string; bg: string; title: string }
 
-/** One <section>, split into its pieces, its own rules and its notes. Null when there is none. */
+/** One <section>, split into its pieces, and its own rules. Null when there is none. Speaker notes a model
+ * writes are thrown away: notes are only what the person wrote, or had in their PowerPoint. */
 export function parseSection(answer: string): RawSlide | null {
   const text = fence(answer);
   const from = text.search(/<section\b/iu);
@@ -32,11 +33,10 @@ export function parseSection(answer: string): RawSlide | null {
   const section = new DOMParser().parseFromString(text.slice(from, to + 10), "text/html").querySelector("section");
   if (!section) return null;
   const css = [...section.querySelectorAll("style")].map((s) => s.textContent ?? "").join("\n");
-  const notes = [...section.querySelectorAll(".notes, aside")].map((n) => (n.textContent ?? "").replace(/[ \t]+/gu, " ").replace(/\n\s*\n\s*/gu, "\n\n").trim()).join("\n\n");
   section.querySelectorAll("style, .notes, aside").forEach((el) => el.remove());
   // Rules for #s3 and the like would stop matching: the section has no id once it is stored.
   const id = section.id;
-  return { html: section.innerHTML, css: id ? css.replaceAll(new RegExp(`(section)?(\\.slide)?#${id.replace(/[^\w-]/gu, "")}\\b`, "gu"), ".slide") : css, bg: section.getAttribute("style") ?? "", notes, title: section.dataset.title ?? "" };
+  return { html: section.innerHTML, css: id ? css.replaceAll(new RegExp(`(section)?(\\.slide)?#${id.replace(/[^\w-]/gu, "")}\\b`, "gu"), ".slide") : css, bg: section.getAttribute("style") ?? "", title: section.dataset.title ?? "" };
 }
 
 export interface RawLook { css: string; vars: Record<string, string>; note: string }

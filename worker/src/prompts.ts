@@ -7,7 +7,7 @@ CANVAS. A slide is <section class="slide">, exactly 1280x720 px, overflow hidden
 
 DESIGN. One visual idea that comes from THIS subject (its materials, period, objects, arguments), carried through the deck. Choose type, color and composition deliberately, and vary composition by what each slide has to say. Avoid the generic AI look: no purple gradients, no rows of identical rounded cards, no emoji, no accent bars beside text, no cream background with a serif face and terracotta accent by default. Text contrast meets WCAG AA.
 
-CONTENT. Slides support a speaker. One point per slide; the title says the point, with no period at its end. No small label above the title, no section or slide numbers, and no dashes that set up a contrast. Few words on the slide; the talk itself goes in <aside class="notes">.
+CONTENT. Slides support a speaker. One point per slide; the title says the point, with no period at its end. No small label above the title, no section or slide numbers, and no dashes that set up a contrast. Few words on the slide. Do not write speaker notes or a script: what to say is the speaker's own work.
 
 FACTS. Never invent facts, numbers, quotations or sources. Wrap every factual claim you write on a slide (a number, date, named person or work, quotation, or research finding) in <span data-claim>. When it comes from the material, add data-src="S1" (the source's id) and data-quote="a short exact passage copied from that source". When you know something only from memory, leave it out if you are unsure; otherwise mark it <span data-claim> with no data-src.
 
@@ -35,7 +35,7 @@ You are given a deck's outline. Design the look of the whole deck, and its first
 .slide { ... }
 /* reusable classes every slide can use: type scale, title, body, caption, layouts */
 </style>
-<section class="slide" data-title="...">...<aside class="notes">what the speaker says on this slide</aside></section>
+<section class="slide" data-title="...">...</section>
 <!-- look: two or three sentences describing the visual idea and how other slides should carry it -->`,
   slide: `${DESIGN}
 
