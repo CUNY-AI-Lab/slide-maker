@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // CAIL Slides: mounted by CAIL Doorway at https://tools.ailab.gc.cuny.edu/slides/ (unlisted beta).
+  // The signed-in person's own Gateway allowance pays for every model call.
+  "name": "cail-slides",
+  "account_id": "452c33847cf5cb1e46f391fca32fd1b5",
+  "main": "worker/src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "webcrypto_modern_algorithms", "global_fetch_strictly_public"],
+  // Reached only through Doorway's service binding.
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  "assets": { "directory": "./client/dist", "binding": "ASSETS", "run_worker_first": true, "not_found_handling": "none" },
+  "services": [{ "binding": "GATEWAY", "service": "cail-model-api", "entrypoint": "GatewayInternal" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "cail-slides", "database_id": "00000000-0000-4000-8000-000000000000", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "cail-slides-files" }],
+  "durable_objects": { "bindings": [{ "name": "DECKS", "class_name": "DeckStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeckStore"] }],
+  "triggers": { "crons": ["37 7 * * *"] },
+  "secrets": { "required": ["CAIL_IDENTITY_JWKS"] },
+  "vars": {
+    "CAIL_IDENTITY_ISSUER": "https://tools.ailab.gc.cuny.edu/cail-sso",
+    "CAIL_LOG_ENV": "production",
+    // Models offered: id | note shown beside the name | USD per million tokens in | and out. The first is the default.
+    "MODELS": "deepseek-v4.1-flash-1214|lowest cost|0.3|1.2,kimi-k3|faster; costs more|3.3|16.5",
+    "MAX_DECKS": "50",
+    "MAX_STORED_BYTES": "524288000",
+    "RETENTION_DAYS": "400"
+  }
+}

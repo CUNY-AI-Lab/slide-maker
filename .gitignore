@@ -1,55 +1,15 @@
-.superpowers/
-
-# Dependencies
 node_modules/
-
-# Build outputs
-dist/
-.svelte-kit/
-
-# Environment
+client/dist/
+.wrangler/
+.dev.vars
 .env
-.env.local
-.env.staging
-.env.development
-
-# IDE
-.vscode/
-.idea/
-
-# OS
-.DS_Store
-
-# Turbo
-.turbo/
-
-# Database
-*.db
-*.db-journal
-data/
-
-# Uploads
-apps/api/uploads/
-.env_server
-
-# Local planning
-TODO.md
-TEST-CHECKLIST.md
-
-# Playwright
-e2e/.auth/
+.env.*
 test-results/
 playwright-report/
-
-# Playwright MCP
+.DS_Store
+.vscode/
+.idea/
+*.swp
+.claude/
+eval-results.json
 .playwright-mcp/
-
-# Generated demo
-docs/demo.html
-
-# Project-local Claude config (per-machine)
-.claude/settings.local.json
-.claude/scheduled_tasks.lock
-
-# Test artifact screenshots at repo root
-/*.png

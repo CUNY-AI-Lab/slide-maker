@@ -1,0 +1,224 @@
+/* Design tokens. Every colour, size, space, radius and duration in the app comes from here.
+   Rules that keep the page "harmonic":
+   - Space is on one 4 px scale (4 8 12 16 24 32 48 64). Label → control 8, control → control 12,
+     group → group 24, card padding 24 on every side. Use `gap`, not margins on children.
+   - Type is one modular scale (×1.2 from 16 px): 14 16 19 23 28 33. Nothing in the interface is
+     under 14 px; fields and the buttons beside them are 16 px (no zoom on iOS). Atkinson at 400 and
+     600 only; Source Serif at 600 for titles.
+   - One control height per density (40 default, 32 compact, 44 minimum on touch screens). Fields,
+     selects and buttons share height, radius and type size. Pills are for chips and tags only.
+   - Depth comes from tone and one soft shadow, not outlines: only fields and focus get a line. */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("../assets/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("../assets/fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("../assets/fonts/atkinson-hyperlegible-next-latin-wght-italic.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("../assets/fonts/atkinson-hyperlegible-next-latin-ext-wght-italic.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("../assets/fonts/source-serif-4-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("../assets/fonts/source-serif-4-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces: depth comes from tone, not from borders. */
+  --canvas: #eef1f6;
+  --surface-1: #f6f8fb;
+  --surface-2: #ffffff;
+  --surface-3: #e4e9f2;
+  --field-bg: #ffffff;
+  /* Text */
+  --ink: #171b26;
+  --ink-2: #4a5266;
+  /* Accent: CUNY blue */
+  --accent: #003da5;
+  --accent-strong: #002d72;
+  --accent-soft: #e1e9f9;
+  --accent-fill: #003da5;
+  --accent-fill-hover: #002d72;
+  --on-accent: #ffffff;
+  /* Lines: only fields and focus get one (3:1 or better against every surface) */
+  --field-border: #737d94;
+  --focus: #003da5;
+  --hairline: rgba(23, 27, 38, 0.08);
+  /* Status */
+  --danger: #a12633;
+  --danger-soft: #fbeaec;
+  --danger-fill: #a12633;
+  --on-danger: #ffffff;
+  --ok: #1a6537;
+  --ok-soft: #e3f3e8;
+  --warn-ink: #5c4200;
+  --warn-soft: #fff3d6;
+  --mark: #ffe9a3;
+  /* The cited passage marked on a drawn PDF page, which is white in both themes. */
+  --page-mark-fill: rgba(255, 210, 60, 0.45);
+  --page-mark-line: #8a6100;
+  --scrim: rgba(8, 14, 28, 0.45);
+  /* Kinds: studio outputs and source types */
+  --k-summary: #e1e9f9;  --k-summary-ink: #002d72;
+  --k-guide: #dcf1ee;    --k-guide-ink: #0b4f47;
+  --k-faq: #ebe5f8;      --k-faq-ink: #44297f;
+  --k-timeline: #fbecd2; --k-timeline-ink: #6b4300;
+  --k-quiz: #e3f3e8;     --k-quiz-ink: #1a5a32;
+  --k-cards: #f9e4ea;    --k-cards-ink: #7a1f3d;
+  --k-discussion: #e2f0f9; --k-discussion-ink: #0d4766;
+  --k-matrix: #eceae4;   --k-matrix-ink: #3d3a33;
+  /* Elevation: two levels only */
+  --lift-1: 0 1px 2px rgba(0, 31, 76, 0.05), 0 4px 16px rgba(0, 31, 76, 0.05);
+  --lift-2: 0 2px 6px rgba(0, 31, 76, 0.08), 0 16px 48px rgba(0, 31, 76, 0.16);
+
+  /* Space: one 4 px scale */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s6: 24px;
+  --s8: 32px;
+  --s12: 48px;
+  --s16: 64px;
+
+  /* Radius: controls share one; bigger things get bigger corners; pills for chips and tags only */
+  --r-xs: 6px;
+  --r-control: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 28px;
+  --r-pill: 999px;
+
+  /* Controls */
+  --control-h: 40px;
+  --control-h-sm: 32px;
+  --touch: 44px;
+
+  /* Type: modular scale ×1.2 from 16 px */
+  --sans: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --serif: "Source Serif 4", Charter, Georgia, "Times New Roman", serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --t-sm: 0.875rem;   /* 14 */
+  --t-md: 1rem;       /* 16 */
+  --t-lg: 1.1875rem;  /* 19 */
+  --t-xl: 1.4375rem;  /* 23 */
+  --t-2xl: 1.75rem;   /* 28 */
+  --t-3xl: 2.0625rem; /* 33 */
+  --lh-body: 1.5;
+  --lh-prose: 1.6;
+  --lh-head: 1.25;
+  --w-regular: 400;
+  --w-bold: 600;
+  --measure: 70ch;
+
+  /* Motion: three durations, two curves; all zero under reduced motion */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.3, 0, 1, 1);
+  --d-fast: 120ms;
+  --d-base: 220ms;
+  --d-slow: 360ms;
+
+  --topbar-h: 56px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #0e1219;
+    --surface-1: #151a24;
+    --surface-2: #1b2130;
+    --surface-3: #262e40;
+    --field-bg: #11151e;
+    --ink: #e9edf5;
+    --ink-2: #aab4c8;
+    --accent: #9dbcff;
+    --accent-strong: #c3d6ff;
+    --accent-soft: #1f2d4d;
+    --accent-fill: #a9c4ff;
+    --accent-fill-hover: #c3d6ff;
+    --on-accent: #0a1a3d;
+    --field-border: #7d88a1;
+    --focus: #9dbcff;
+    --hairline: rgba(233, 237, 245, 0.1);
+    --danger: #ff9aa5;
+    --danger-soft: #3a1a20;
+    --danger-fill: #ff9aa5;
+    --on-danger: #2a0a10;
+    --ok: #7fd69b;
+    --ok-soft: #14301f;
+    --warn-ink: #f3d58a;
+    --warn-soft: #332708;
+    --mark: #5a4700;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --k-summary: #1f2d4d;  --k-summary-ink: #b9ceff;
+    --k-guide: #12332f;    --k-guide-ink: #8fdccf;
+    --k-faq: #2a2146;      --k-faq-ink: #cdbcf7;
+    --k-timeline: #35280c; --k-timeline-ink: #f1cf8b;
+    --k-quiz: #14301f;     --k-quiz-ink: #93dcaa;
+    --k-cards: #3a1a26;    --k-cards-ink: #f5b8cb;
+    --k-discussion: #0f2c3d; --k-discussion-ink: #9fd3f2;
+    --k-matrix: #2c2a25;   --k-matrix-ink: #dcd6c8;
+    --lift-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.25);
+    --lift-2: 0 2px 6px rgba(0, 0, 0, 0.5), 0 16px 48px rgba(0, 0, 0, 0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --d-fast: 0ms;
+    --d-base: 0ms;
+    --d-slow: 0ms;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control-h: var(--touch);
+    --control-h-sm: 40px;
+  }
+}

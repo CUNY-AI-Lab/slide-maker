@@ -1,8 +1,0 @@
-{
-  "name": "Minimal Title",
-  "layout": "title-slide",
-  "modules": [
-    { "type": "heading", "zone": "hero", "data": { "text": "Your Title Here", "level": 1 } },
-    { "type": "text", "zone": "hero", "data": { "markdown": "A brief tagline or overview." } }
-  ]
-}
