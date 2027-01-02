@@ -1,9 +1,0 @@
-{
-  "name": "Comparison Split",
-  "layout": "layout-split",
-  "modules": [
-    { "type": "heading", "zone": "content", "data": { "text": "Before vs. After", "level": 2 } },
-    { "type": "text", "zone": "content", "data": { "markdown": "Side-by-side comparison of two approaches." } },
-    { "type": "comparison", "zone": "stage", "data": { "panels": [{ "title": "Before", "body": "Manual processes, slow iteration." }, { "title": "After", "body": "Automated, rapid feedback." }] } }
-  ]
-}

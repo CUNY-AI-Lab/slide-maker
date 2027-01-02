@@ -1,8 +1,0 @@
-{
-  "name": "Full Text",
-  "layout": "layout-content",
-  "modules": [
-    { "type": "heading", "zone": "main", "data": { "text": "Deep Dive", "level": 2 } },
-    { "type": "text", "zone": "main", "data": { "markdown": "## Key Principles\n\n- **Clarity**: Simple, direct language\n- **Structure**: Digestible sections\n- **Evidence**: Data-backed claims\n\n> \"The best presentations teach something immediately useful.\"\n\nConclude with a clear takeaway." } }
-  ]
-}

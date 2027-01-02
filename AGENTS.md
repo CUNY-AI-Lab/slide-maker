@@ -1,40 +1,31 @@
-# Repository Guidelines
+# CAIL Slides: working notes
 
-## Project Structure & Modules
-- `apps/web` — SvelteKit (Svelte 5) UI: editor/canvas, resources, chat, admin.
-- `apps/api` — Hono API + Drizzle/SQLite: auth, decks, artifacts, chat, debug.
-- `packages/shared` — Shared types and mutations used by web + API.
-- `templates/` — Slide templates and artifact definitions (JSON).
-- `tests/` — Vitest unit tests, shell checks; Playwright E2E.
+One Cloudflare Worker (`cail-slides`) serves the app and its API under `/slides`. CAIL Doorway is its only way in: it signs
+people in and sends two signed identity headers, which the Worker checks (`worker/src/identity.ts`). Only `/slides/p/*`
+(public decks and the app's static files) and `/slides/health` skip that check.
 
-## Build, Test, Develop
-- `pnpm dev` — Run web+api (web:5173, api:3001).
-- `pnpm build` — Build all workspaces via Turbo/Vite/tsc.
-- `pnpm test` — Run unit tests (Vitest) and shell checks.
-- `pnpm test:e2e` — Playwright E2E (requires `pnpm dev`).
-- `pnpm db:seed` — Seed templates/themes/artifacts. `pnpm seed:admin -- <email> [--password <pwd>]` to create an admin.
+- `shared/`: types, fonts and rules both sides use.
+- `worker/src/`: `routes.ts` (API), `store/DeckStore.ts` (one Durable Object per deck), `index-db.ts` (D1: who owns what, what
+  is public), `prompts.ts` (every prompt), `gateway.ts` (model calls), `publish.ts`, `retention.ts`. Files are in R2.
+- `client/src/engine/`: what a slide is. Slides are HTML drawn into a shadow root at 1280 by 720, each top-level child a
+  "piece" with `data-piece` and `data-id`.
+- `client/src/make/` runs the model steps in the browser; `editor/`, `view/`, `files/` (reading PDF, Word, PowerPoint) and
+  `export/` are what they say.
 
-## Coding Style & Naming
-- TypeScript-first; 2-space indentation; descriptive names (avoid one-letter vars).
-- Svelte 5 reactivity: use `$state`, `$derived`, `$effect`; avoid capturing initial props in state.
-- Keep UI modules small under `apps/web/src/lib/**`; prefer composable utilities.
-- Artifacts render in sandboxed iframes; apply strict CSP for blob/inline HTML.
+## Rules
 
-## Testing Guidelines
-- Unit tests in `tests/*.test.ts` (Vitest). Shell checks `tests/*.sh` via `tests/run_all.sh`.
-- E2E in `e2e/*.spec.ts` (Playwright). Keep fixtures minimal; assert core behavior.
-- Update/add tests when changing mutations, renderers, or artifact sizing/layout.
+- All slide HTML and CSS, from a model, a paste or storage, goes through `engine/clean.ts` before it touches the page.
+  `e2e/files.spec.ts` has a hostile deck; extend it with any new kind of piece.
+- A model never overwrites what a person changed by hand. `engine/merge.ts` enforces this with `data-hand`.
+- A public copy holds no notes, sources, file names or brief (`worker/src/publish.ts`).
+- Model calls use the person's own Gateway identity. Offer only models the Gateway lists as open-weight with zero retention.
+- Log no slide content, titles, file names or addresses. `scripts/check-logging.sh` checks.
+- Words in the interface: sentence case, plain verbs, and the same name for an action everywhere.
 
-## Commits & PRs
-- Conventional Commits: `feat:`, `fix:`, `docs:`, `chore:`, `test:`, `ux:`.
-- Small, scoped PRs with clear description; include screenshots/GIFs for UI changes.
-- Link issues and/or `docs/prompts/*`. Never commit secrets or `.env*`; exclude local logs (e.g., `.playwright-mcp/`).
+## Release
 
-## Security & Configuration
-- Configure env in `.env`; run `pnpm db:seed` on fresh setups.
-- API and web run on separate ports; enforce CORS/CSRF/auth server-side.
-- Debug routes only when `NODE_ENV !== 'production'`. For tests, set `DEBUG_TRANSCRIPT_LOG=/tmp/transcripts.test.json`.
+`main` needs a pull request and the "Test and build" check. Then, from a clean checkout of the merged commit with a wrangler
+login for the CUNY AI Lab account: `scripts/release.sh`. To go back: `npx wrangler rollback`. The mount (`/slides`) is in
+`cail-tools-admission`, `apps/doorway`; deploy this Worker before changing it.
 
-## Agent Notes
-- Prefer surgical diffs; follow shared types and mutation flow.
-- New blocks default `autoSize: true`, `aspectRatio: 16/9`; on manual resize, persist `width/height` and set `autoSize: false`.
+To take a public deck down: `node scripts/take-down.mjs <link>`.

@@ -1,9 +1,0 @@
-{
-  "name": "Branded Hero",
-  "layout": "title-slide",
-  "modules": [
-    { "type": "heading", "zone": "hero", "data": { "text": "Presentation Title", "level": 1 } },
-    { "type": "heading", "zone": "hero", "data": { "text": "Subtitle goes here", "level": 3 } },
-    { "type": "text", "zone": "hero", "data": { "markdown": "**Your Name** | Department | Date" } }
-  ]
-}

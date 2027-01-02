@@ -1,0 +1,15 @@
+// Local development only (`npm run dev`): the real Worker behind a stand-in for Doorway. Never deployed.
+{
+  "name": "cail-slides-dev",
+  "main": "dev-worker.ts",
+  "compatibility_date": "2026-12-01",
+  // Without global_fetch_strictly_public, so that real-Gateway mode reaches the proxy on 127.0.0.1.
+  "compatibility_flags": ["nodejs_compat", "webcrypto_modern_algorithms"],
+  "workers_dev": false,
+  "assets": { "directory": "../../client/dist", "binding": "ASSETS", "run_worker_first": true, "not_found_handling": "none" },
+  "d1_databases": [{ "binding": "DB", "database_name": "cail-slides-dev", "database_id": "00000000-0000-4000-8000-000000000000", "migrations_dir": "../../migrations" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "cail-slides-dev-files" }],
+  "durable_objects": { "bindings": [{ "name": "DECKS", "class_name": "DeckStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeckStore"] }],
+  "vars": { "MAX_DECKS": "500", "RETENTION_DAYS": "400", "MODELS": "deepseek-v4.1-flash-1214|lowest cost|0.3|1.2,kimi-k3|faster; costs more|3.3|16.5" }
+}

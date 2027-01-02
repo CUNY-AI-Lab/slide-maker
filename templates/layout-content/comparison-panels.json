@@ -1,8 +1,0 @@
-{
-  "name": "Comparison Panels",
-  "layout": "layout-content",
-  "modules": [
-    { "type": "heading", "zone": "main", "data": { "text": "Option A vs. Option B", "level": 2 } },
-    { "type": "comparison", "zone": "main", "data": { "panels": [{ "title": "Traditional", "body": "Stable, well-documented, large community." }, { "title": "Modern", "body": "Faster iteration, better DX, smaller bundles." }] } }
-  ]
-}
