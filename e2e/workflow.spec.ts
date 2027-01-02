@@ -43,11 +43,11 @@ test("a failed slide stops the visible run, survives reload and retries only unf
   await expect(page.getByText(/Making slides/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
   await page.getByLabel("Notes for the speaker").fill("Opening remarks");
-  await page.getByLabel("What to change", { exact: true }).last().fill("Shorten the opening");
+  await page.getByRole("textbox", { name: "What to change" }).fill("Shorten the opening");
   await saved(page);
   await page.reload();
   await expect(progress(page).getByRole("alert")).toHaveText("Slide 2 failed.");
-  await expect(page.getByLabel("What to change", { exact: true }).last()).toHaveValue("Shorten the opening");
+  await expect(page.getByRole("textbox", { name: "What to change" })).toHaveValue("Shorten the opening");
   await page.getByRole("button", { name: "View slide 2" }).click();
   await expect(page.getByRole("region", { name: "Planned slide" })).toContainText("A bar chart.");
   await fits(page);

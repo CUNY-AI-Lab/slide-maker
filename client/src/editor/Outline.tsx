@@ -107,7 +107,11 @@ export function Outline({ store, model, accept, make, addBlank }: Props) {
     update({ pending: true, problem: "" });
     try {
       // Save the submitted draft first. If the tab closes, the next visit offers a retry.
-      await store.flush();
+      // Stop must work even when the save itself hangs.
+      await Promise.race([
+        store.flush(),
+        new Promise<void>((resolve) => stop.signal.addEventListener("abort", () => resolve(), { once: true })),
+      ]);
       if (stop.signal.aborted) return;
       if (store.save === "failed" || store.save === "stale") throw new Error("Save the presentation before you try again.");
       const answers = questions.filter((q) => q.answer.trim()).map((q) => `${q.question} ${q.answer.trim()}`).join("\n");

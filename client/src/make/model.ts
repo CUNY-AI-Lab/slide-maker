@@ -24,18 +24,20 @@ export async function ask(task: ModelTask, model: string, input: string | Conten
 // The server sends something at least every ten seconds. Longer silence means the connection is dead.
 const SILENCE_MS = 40_000;
 const RESPONSE_MS = 120_000;
+// Models think before they write, and that sends no text: 87 s was measured for one plain slide.
+const THINKING_MS = 300_000;
 
 async function once(task: ModelTask, model: string, input: string | ContentPart[], signal: AbortSignal, onText?: (text: string) => void): Promise<Answer> {
   const dropped = () => new ApiError({ code: "interrupted", message: "The connection dropped before the model finished. Try again." });
   const quiet = new AbortController();
   let timer = setTimeout(() => quiet.abort(), RESPONSE_MS);
-  // The gateway can still send heartbeats when a model stops producing text.
+  // The server still sends heartbeats when a model stops producing text.
   let progress: ReturnType<typeof setTimeout> | undefined;
   const stalled = () => quiet.abort(new ApiError({ code: "model_stalled", message: "The model stopped responding. Try again." }));
   try {
     const response = await api.raw("POST", "/model", { body: JSON.stringify({ task, model, input }), headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, quiet.signal]) });
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-    progress = setTimeout(stalled, RESPONSE_MS);
+    progress = setTimeout(stalled, THINKING_MS);
     const decoder = new TextDecoder();
     let buffer = "";
     let text = "";
@@ -52,7 +54,7 @@ async function once(task: ModelTask, model: string, input: string | ContentPart[
         const data = JSON.parse(/^data: (.*)$/mu.exec(block)?.[1] ?? "null") as unknown;
         if (event === "text" && typeof data === "string" && data.length) {
           clearTimeout(progress);
-          progress = setTimeout(stalled, RESPONSE_MS);
+          progress = setTimeout(stalled, THINKING_MS);
           text += data;
           onText?.(text);
         } else if (event === "done") return { text, cost: (data as { cost?: number }).cost ?? 0 };

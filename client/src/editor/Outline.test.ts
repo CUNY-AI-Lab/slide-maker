@@ -87,3 +87,17 @@ it("retains the questions and answers across reload and failure, and includes th
   expect(saved.planning?.previous).toEqual([{ question, answer }]);
   expect(document.querySelector(".earlier")?.textContent).toContain(question);
 });
+
+it("stops while the draft is still being saved", async () => {
+  const outline = vi.spyOn(pipeline, "makeOutline").mockResolvedValue({ ...made });
+  outline.mockClear();
+  vi.mocked(api.patch).mockImplementation(() => new Promise(() => undefined));
+  await open();
+  const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name);
+  expect(button("Stop")).toBeDefined();
+  await act(async () => button("Stop")!.click());
+  expect(button("Stop")).toBeUndefined();
+  expect(button("Try again")).toBeDefined();
+  expect(document.body.textContent).toContain("Planning stopped.");
+  expect(outline).not.toHaveBeenCalled();
+});

@@ -56,7 +56,21 @@ it("stops on a stream of heartbeats with no model progress", async () => {
     },
   })));
   const result = expect(ask("slide", "m", "x", new AbortController().signal)).rejects.toThrow("stopped responding");
-  await vi.advanceTimersByTimeAsync(130_000);
+  await vi.advanceTimersByTimeAsync(310_000);
   await result;
+  expect(raw).toHaveBeenCalledTimes(1);
+});
+
+it("waits for a model that thinks for minutes before it writes", async () => {
+  const raw = vi.spyOn(api, "raw").mockImplementation(async () => new Response(new ReadableStream({
+    start(controller) {
+      const send = (text: string) => controller.enqueue(new TextEncoder().encode(text));
+      const beat = setInterval(() => send(sse(["beat", {}])), 10_000);
+      setTimeout(() => { clearInterval(beat); send(good); controller.close(); }, 200_000);
+    },
+  })));
+  const result = ask("slide", "m", "x", new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(201_000);
+  expect((await result).text).toBe("Hello");
   expect(raw).toHaveBeenCalledTimes(1);
 });
