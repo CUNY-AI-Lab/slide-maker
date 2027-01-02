@@ -16,32 +16,44 @@ export async function ask(task: ModelTask, model: string, input: string | Conten
   }
 }
 
+// The server sends something at least every ten seconds. Longer silence means the connection is dead.
+const SILENCE_MS = 40_000;
+const START_MS = 120_000;
+
 async function once(task: ModelTask, model: string, input: string | ContentPart[], signal: AbortSignal, onText?: (text: string) => void): Promise<Answer> {
-  const response = await api.raw("POST", "/model", { body: JSON.stringify({ task, model, input }), headers: { "content-type": "application/json" }, signal });
-  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let text = "";
   const dropped = () => new ApiError({ code: "interrupted", message: "The connection dropped before the model finished. Try again." });
-  for (;;) {
-    const { value, done } = await reader.read().catch((error: unknown) => {
-      throw signal.aborted ? error : dropped();
-    });
-    if (done) throw dropped();
-    buffer += decoder.decode(value, { stream: true });
-    for (let at = buffer.indexOf("\n\n"); at >= 0; at = buffer.indexOf("\n\n")) {
-      const block = buffer.slice(0, at);
-      buffer = buffer.slice(at + 2);
-      const event = /^event: (.*)$/mu.exec(block)?.[1];
-      const data = JSON.parse(/^data: (.*)$/mu.exec(block)?.[1] ?? "null") as unknown;
-      if (event === "text") {
-        text += String(data);
-        onText?.(text);
-      } else if (event === "done") return { text, cost: (data as { cost?: number }).cost ?? 0 };
-      else if (event === "error") {
-        const e = data as { code: string; message: string; retry: boolean };
-        throw new ApiError({ code: e.code, message: e.message, retry: e.retry, status: 502 });
+  const quiet = new AbortController();
+  let timer = setTimeout(() => quiet.abort(), START_MS);
+  try {
+    const response = await api.raw("POST", "/model", { body: JSON.stringify({ task, model, input }), headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, quiet.signal]) });
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let text = "";
+    for (;;) {
+      clearTimeout(timer);
+      timer = setTimeout(() => quiet.abort(), SILENCE_MS);
+      const { value, done } = await reader.read().catch(() => { throw dropped(); });
+      if (done) throw dropped();
+      buffer += decoder.decode(value, { stream: true });
+      for (let at = buffer.indexOf("\n\n"); at >= 0; at = buffer.indexOf("\n\n")) {
+        const block = buffer.slice(0, at);
+        buffer = buffer.slice(at + 2);
+        const event = /^event: (.*)$/mu.exec(block)?.[1];
+        const data = JSON.parse(/^data: (.*)$/mu.exec(block)?.[1] ?? "null") as unknown;
+        if (event === "text") {
+          text += String(data);
+          onText?.(text);
+        } else if (event === "done") return { text, cost: (data as { cost?: number }).cost ?? 0 };
+        else if (event === "error") {
+          const e = data as { code: string; message: string; retry: boolean };
+          throw new ApiError({ code: e.code, message: e.message, retry: e.retry, status: 502 });
+        }
       }
     }
+  } catch (error) {
+    throw quiet.signal.aborted && !signal.aborted ? dropped() : error;
+  } finally {
+    clearTimeout(timer);
   }
 }

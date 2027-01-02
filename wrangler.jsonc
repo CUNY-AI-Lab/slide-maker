@@ -14,7 +14,7 @@
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "assets": { "directory": "./client/dist", "binding": "ASSETS", "run_worker_first": true, "not_found_handling": "none" },
   "services": [{ "binding": "GATEWAY", "service": "cail-model-api", "entrypoint": "GatewayInternal" }],
-  "d1_databases": [{ "binding": "DB", "database_name": "cail-slides", "database_id": "00000000-0000-4000-8000-000000000000", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "cail-slides", "database_id": "b636605d-a020-47f4-8d28-2324411c7a7a", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "cail-slides-files" }],
   "durable_objects": { "bindings": [{ "name": "DECKS", "class_name": "DeckStore" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeckStore"] }],

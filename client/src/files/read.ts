@@ -4,13 +4,16 @@ import JSZip from "jszip";
 export interface ReadFile { name: string; text: string; images: Array<{ name: string; blob: Blob; from?: string }> }
 export const isPptx = (f: File) => /\.pptx$/iu.test(f.name);
 const IMAGE = /\.(png|jpe?g|gif|webp)$/iu;
-const MAX_FILE = 100 * 1024 * 1024;
+const MAX_FILE = 100;
+// Pictures are made smaller before they are stored, so a PowerPoint full of photographs is fine.
+const MAX_PPTX = 300;
 const MAX_TEXT = 1_500_000;
 export const ACCEPT = ".pdf,.docx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.gif,.webp";
 
 export async function readFile(file: File): Promise<ReadFile> {
   const { name } = file;
-  if (file.size > MAX_FILE) throw new Error(`${name} is over 100 MB. Use a smaller file.`);
+  const most = isPptx(file) ? MAX_PPTX : MAX_FILE;
+  if (file.size > most * 1024 * 1024) throw new Error(`${name} is over ${most} MB. Use a smaller file.`);
   if (IMAGE.test(name)) return { name, text: "", images: [{ name, blob: file }] };
   if (/\.(ppt|doc)$/iu.test(name)) throw new Error(`${name} is in an old Office format. Open it in PowerPoint or Word, save it as .${name.toLowerCase().endsWith("ppt") ? "pptx" : "docx"}, and add that.`);
   let text = "";

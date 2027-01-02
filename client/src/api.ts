@@ -38,7 +38,7 @@ export class ApiError extends Error {
 
 /** A friendly message for anything thrown by an API call or by the page itself. */
 export function messageOf(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
+  if (error instanceof ApiError) return error.code === "network_error" ? "The models can't be reached right now. You can still edit by hand. Try again in a few minutes." : error.message;
   if (error instanceof DOMException && error.name === "AbortError") return "Cancelled.";
   if (error instanceof Error && error.message) return error.message;
   return "Something went wrong. Try again.";

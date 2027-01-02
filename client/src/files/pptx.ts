@@ -5,7 +5,7 @@ import JSZip from "jszip";
 import type { Slide } from "../../../shared/types";
 import { embedFrom } from "../engine/embeds";
 import { newId } from "../engine/freeze";
-import { H, W } from "../engine/slide";
+import { H, offscreen, W } from "../engine/slide";
 import { blankSlide } from "../store";
 
 const FONTS = new Map(Object.entries({ calibri: "Source Sans 3", "calibri light": "Source Sans 3", aptos: "Instrument Sans", "aptos display": "Instrument Sans", arial: "Public Sans", helvetica: "Public Sans", "helvetica neue": "Public Sans", verdana: "Work Sans", tahoma: "Work Sans", "segoe ui": "Source Sans 3", "trebuchet ms": "Libre Franklin", "century gothic": "Outfit", "gill sans mt": "Libre Franklin", "franklin gothic book": "Libre Franklin", "times new roman": "Source Serif 4", cambria: "Source Serif 4", georgia: "Newsreader", garamond: "EB Garamond", "book antiqua": "EB Garamond", "palatino linotype": "EB Garamond", didot: "Playfair Display", "bodoni mt": "Playfair Display", impact: "Anton", "courier new": "IBM Plex Mono", consolas: "JetBrains Mono" }));
@@ -120,13 +120,14 @@ export async function importPptx(data: ArrayBuffer, host: ImportHost): Promise<I
   // Font sizes are in points on a page this many points wide.
   const pt = k * 12700;
   const notes: string[] = [];
+  // What changed, and on which slides.
+  const changed = new Map<string, Set<number>>();
   const out: Slide[] = [];
   let vars: Record<string, string> | null = null;
   const swapped = new Map<string, string>();
 
   for (const [index, part] of slides.entries()) {
-    const label = `Slide ${index + 1}`;
-    const say = (text: string) => notes.includes(`${label}: ${text}`) || notes.push(`${label}: ${text}`);
+    const say = (text: string) => void changed.set(text, (changed.get(text) ?? new Set()).add(index + 1));
     const layout = await pkg.part(part.byType("/slideLayout")?.target ?? "");
     const master = await pkg.part(layout?.byType("/slideMaster")?.target ?? "");
     const themePart = await pkg.part(master?.byType("/theme")?.target ?? "");
@@ -141,7 +142,7 @@ export async function importPptx(data: ArrayBuffer, host: ImportHost): Promise<I
       if (!face) return undefined;
       if (face.startsWith("+mj")) return "var(--font-head)";
       if (face.startsWith("+mn")) return "var(--font-body)";
-      const ours = OWN.find((f) => f.toLowerCase() === face.toLowerCase()) ?? FONTS.get(face.toLowerCase()) ?? (/serif|roman|garamond|book/iu.test(face) && !/sans/iu.test(face) ? "Source Serif 4" : "Source Sans 3");
+      const ours = OWN.find((f) => f.toLowerCase() === face.toLowerCase()) ?? FONTS.get(face.toLowerCase()) ?? (/serif|roman|garamond|book|stix|times|minion|palatino|caslon|baskerville/iu.test(face) && !/sans/iu.test(face) ? "Source Serif 4" : "Source Sans 3");
       if (ours.toLowerCase() !== face.toLowerCase()) swapped.set(face, ours);
       return `"${ours}"`;
     };
@@ -496,9 +497,54 @@ export async function importPptx(data: ArrayBuffer, host: ImportHost): Promise<I
     out.push(blankSlide({ html: pieces.join(""), bg, title: (title ? paragraphs(title).join(" ") : (paragraphs(part.xml)[0] ?? "")).slice(0, 300), notes: await notesOf(pkg, part) }));
     host.progress?.(index + 1, slides.length);
   }
+  for (const [i, slide] of out.entries()) out[i] = await fitText(slide, vars ?? {});
+  for (const [text, on] of changed) notes.push(`${on.size > 1 ? "Slides" : "Slide"} ${ranges([...on])}: ${text}`);
   for (const [was, now] of swapped) notes.unshift(`The font ${was} is not available here; ${now} is used instead.`);
   if (sw / sh < 1.7) notes.unshift("The slides were not widescreen, so there is empty space at the sides.");
   return { title: out[0]?.title || "Imported deck", slides: out, vars: vars ?? {}, notes };
+}
+
+/** 3, 4, 5, 9 becomes "3-5, 9". */
+function ranges(list: number[]): string {
+  const runs: number[][] = [];
+  for (const n of list) {
+    const last = runs.at(-1);
+    if (last && last.at(-1) === n - 1) last.push(n);
+    else runs.push([n]);
+  }
+  return runs.map((r) => (r.length > 1 ? `${r[0]}-${r.at(-1)}` : `${r[0]}`)).join(", ");
+}
+
+/** Our fonts are not PowerPoint's, so text can come out longer. Text that would run off the slide is made smaller. */
+async function fitText(slide: Slide, vars: Record<string, string>): Promise<Slide> {
+  return offscreen({ css: "", vars }, slide, { assets: [], assetUrl: () => "" }, (section) => {
+    const smaller = new Map<string, number>();
+    const scale = (piece: HTMLElement, by: number) => {
+      for (const el of [piece, ...piece.querySelectorAll<HTMLElement>("[style*=font-size]")]) {
+        const was = Number(el.dataset.was ??= String(parseFloat(el.style.fontSize) || 0));
+        if (was) el.style.fontSize = `${r1(was * by)}px`;
+      }
+    };
+    for (const piece of section.querySelectorAll<HTMLElement>('[data-piece="text"]')) {
+      const top = piece.offsetTop;
+      const room = H - 8 - top;
+      if (!piece.dataset.id || room < 40 || top + piece.scrollHeight <= H - 8) continue;
+      for (let by = 0.95; by >= 0.6; by -= 0.05) {
+        scale(piece, by);
+        smaller.set(piece.dataset.id, by);
+        if (piece.scrollHeight <= room) break;
+      }
+    }
+    if (!smaller.size) return slide;
+    const page = new DOMParser().parseFromString(slide.html, "text/html").body;
+    for (const [id, by] of smaller) {
+      const piece = page.querySelector<HTMLElement>(`[data-id="${id}"]`);
+      for (const el of piece ? [piece, ...piece.querySelectorAll<HTMLElement>("[style*=font-size]")] : []) {
+        if (parseFloat(el.style.fontSize)) el.style.fontSize = `${r1(parseFloat(el.style.fontSize) * by)}px`;
+      }
+    }
+    return { ...slide, html: page.innerHTML };
+  });
 }
 
 function readChart(xml: Document, say: (t: string) => void): { data: { type: string; labels: string[]; series: Array<{ name: string; values: number[] }>; unit?: string }; title: string } | null {

@@ -107,15 +107,15 @@ button.chip { cursor: pointer; }
 .plan { display: grid; gap: var(--s2); }
 .plan li { display: grid; grid-template-columns: 28px 1fr auto; gap: var(--s3); padding: var(--s3) var(--s4); background: var(--surface-2); border-radius: var(--r-md); }
 .plan .num { padding-top: 8px; color: var(--ink-2); }
-.plan input, .plan textarea { width: 100%; border-color: transparent; background: none; padding-inline: var(--s2); }
-.plan input { font: var(--w-bold) var(--t-lg) / 1.3 var(--serif); }
+.plan .point, .plan textarea { width: 100%; border-color: transparent; background: none; padding-inline: var(--s2); }
+.plan textarea.point { color: var(--ink); resize: none; font: var(--w-bold) var(--t-lg) / 1.3 var(--serif); }
 .plan textarea { color: var(--ink-2); field-sizing: content; }
-.plan :is(input, textarea):hover { background: var(--surface-1); }
+.plan textarea:hover { background: var(--surface-1); }
 .plan-tools { display: flex; align-items: start; }
 .ask-plan input { flex: 1; min-width: 200px; }
 .questions { display: grid; gap: var(--s4); padding: var(--s6); background: var(--surface-2); border-radius: var(--r-lg); }
 .questions label { display: grid; gap: var(--s2); }
-.go { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); padding-block: var(--s4); background: var(--canvas); }
+.go { position: sticky; bottom: calc(-1 * var(--s16)); margin-bottom: calc(-1 * var(--s16)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); padding-block: var(--s4); background: var(--canvas); }
 .go .btn { min-height: 48px; padding-inline: var(--s6); }
 
 /* Editor: quiet tools around the one thing with color, the slide */

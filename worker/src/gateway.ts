@@ -72,7 +72,7 @@ export function parseModelRequest(body: Record<string, unknown>): ModelRequest {
 }
 
 /**
- * One model call as server-sent events: `beat` while the model thinks, `text` with each piece of the
+ * One model call as server-sent events: `beat` every ten seconds, `text` with each piece of the
  * answer, then `done` with the token counts, or `error`. Nothing is stored or logged but the outcome.
  */
 export async function runModel(env: Env, request: ModelRequest, credential: CailCredential, signal: AbortSignal, requestId: string, waitUntil: (work: Promise<unknown>) => void): Promise<Response> {
@@ -103,7 +103,7 @@ export async function runModel(env: Env, request: ModelRequest, credential: Cail
     let finish: string | null = null;
     let usage: unknown = null;
     let any = false;
-    let lastBeat = 0;
+    const beat = setInterval(() => void send("beat", {}).catch(() => undefined), 10_000);
     try {
       const reader = (upstream.body as ReadableStream<Uint8Array>).getReader();
       const decoder = new TextDecoder();
@@ -124,9 +124,6 @@ export async function runModel(env: Env, request: ModelRequest, credential: Cail
           if (typeof first?.delta?.content === "string" && first.delta.content) {
             any = true;
             await send("text", first.delta.content);
-          } else if (Date.now() - lastBeat > 5000) {
-            lastBeat = Date.now();
-            await send("beat", {});
           }
         }
       }
@@ -140,6 +137,7 @@ export async function runModel(env: Env, request: ModelRequest, credential: Cail
       logModel(env, requestId, request.task, Date.now() - started, shape.status, shape.code);
       await send("error", { code: shape.code, message: shape.message, retry: shape.retry }).catch(() => undefined);
     } finally {
+      clearInterval(beat);
       await writer.close().catch(() => undefined);
     }
   })();

@@ -74,7 +74,7 @@ export function Outline({ store, model, accept, make, addBlank }: Props) {
               <li key={s.id}>
                 <span className="num">{i + 1}</span>
                 <div>
-                  <input aria-label={`Point of slide ${i + 1}`} value={s.title} onChange={(e) => edit(s.id, { title: e.target.value })} />
+                  <textarea className="point" aria-label={`Point of slide ${i + 1}`} rows={1} value={s.title} onChange={(e) => edit(s.id, { title: e.target.value.replace(/\n/gu, " ") })} />
                   <textarea aria-label={`What slide ${i + 1} shows`} rows={2} value={s.plan} onChange={(e) => edit(s.id, { plan: e.target.value })} />
                 </div>
                 <span className="plan-tools">

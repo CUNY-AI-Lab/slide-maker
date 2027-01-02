@@ -1,4 +1,5 @@
 // The public page of a published deck. Anyone can open it; it knows nothing but the published copy.
+import "./stale";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { PublicDeck } from "../../shared/types";

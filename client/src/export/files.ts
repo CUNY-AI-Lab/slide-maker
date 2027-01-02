@@ -72,7 +72,16 @@ const hex = (value: string): { color: string; transparency: number } | null => {
   const c = parseColor(value);
   return c && c[3] > 0.01 ? { color: c.slice(0, 3).map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("").toUpperCase(), transparency: Math.round((1 - c[3]) * 100) } : null;
 };
-const face = (family: string) => family.split(",")[0]?.replace(/["']/gu, "").trim() || "Arial";
+/** PowerPoint can't be given our fonts, and a missing one is replaced at random. So each becomes the closest font Office has. */
+const NARROW = /^(Big Shoulders|Oswald|Barlow Condensed)$/u;
+const SERIF = /^(Fraunces|Newsreader|Source Serif 4|Playfair Display|Literata|Instrument Serif|DM Serif Display|Spectral|Alegreya|IBM Plex Serif)$/u;
+const face = (family: string) => {
+  const name = family.split(",")[0]?.replace(/["']/gu, "").trim() ?? "";
+  if (name === "Anton") return "Impact";
+  if (name === "EB Garamond") return "Garamond";
+  if (name === "Source Sans 3") return "Calibri";
+  return NARROW.test(name) ? "Arial Narrow" : SERIF.test(name) ? "Georgia" : /Mono$/u.test(name) ? "Courier New" : "Arial";
+};
 
 /** PowerPoint with real text boxes, tables and charts. Diagrams and decorated shapes go in as pictures. */
 export async function savePptx(deck: Deck, options: DrawOptions): Promise<void> {
@@ -133,8 +142,8 @@ async function pptxSlide(pptx: Pptx, slide: Slide, section: HTMLElement, css: st
         if (list.length)
           out.addText(list as never, {
             ...at,
-            // A little room: PowerPoint's letters run slightly wider.
-            w: at.w + inch(6),
+            // PowerPoint's letters can run wider, so text on one line gets room to stay on it.
+            ...room(piece, at),
             margin: [s.paddingLeft, s.paddingRight, s.paddingBottom, s.paddingTop].map((v) => pt(parseFloat(v) || 0)) as [number, number, number, number],
             valign: s.display.includes("flex") ? (s.justifyContent === "center" ? "middle" : /end/u.test(s.justifyContent) ? "bottom" : "top") : "top",
             fit: "none",
@@ -145,6 +154,15 @@ async function pptxSlide(pptx: Pptx, slide: Slide, section: HTMLElement, css: st
     else await shot(piece);
   }
   if (slide.notes) out.addNotes(slide.notes);
+}
+
+function room(piece: HTMLElement, at: { x: number; w: number }): { x: number; w: number } {
+  const range = document.createRange();
+  range.selectNodeContents(piece);
+  const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.bottom / 8)));
+  const more = tops.size <= 1 ? at.w * 0.15 : inch(6);
+  const align = getComputedStyle(piece).textAlign;
+  return { x: at.x - (align === "center" ? more / 2 : /right|end/u.test(align) ? more : 0), w: at.w + more };
 }
 
 function panel(pptx: Pptx, out: PSlide, s: CSSStyleDeclaration, at: Record<string, number>, b: { width: number; height: number }): void {
@@ -192,12 +210,21 @@ function runs(piece: HTMLElement): Run[] {
     if (!(node instanceof HTMLElement)) return;
     if (node.localName === "br") return end();
     const s = getComputedStyle(node);
-    if (s.display === "none") return;
-    const block = node !== piece && BLOCK.test(s.display);
+    // An empty element is a drawn marker or a rule: nothing to write.
+    if (s.display === "none" || (node !== piece && !node.textContent?.trim())) return;
+    // Things side by side in a row stay on one line, with a space where the gap was.
+    const around = node.parentElement && node !== piece ? getComputedStyle(node.parentElement) : null;
+    const inRow = around !== null && around.display.includes("flex") && around.flexDirection.startsWith("row") && node.localName !== "li";
+    const block = node !== piece && !inRow && BLOCK.test(s.display);
+    const last = out.at(-1);
+    const gap = inRow || parseFloat(s.marginLeft) > 2 || (node.previousElementSibling && parseFloat(getComputedStyle(node.previousElementSibling).marginRight) > 2);
+    if (node !== piece && !block && gap && last && !last.options.breakLine && node.textContent?.trim() && !/\s$/u.test(last.text)) last.text += " ";
     if (block) {
       end();
       const list = node.localName === "li" ? node.closest("ul, ol") : null;
-      para = list && s.listStyleType !== "none" ? { bullet: list.localName === "ol" ? { type: "number" } : true, paraSpaceAfter: pt(parseFloat(s.marginBottom) || 0) } : { paraSpaceAfter: pt(parseFloat(s.marginBottom) || 0) };
+      // A list with its own drawn markers has a list-style of none and room, or an empty element, at its start.
+      const drawn = list && (parseFloat(s.paddingLeft) > 4 || (node.firstElementChild && !node.firstElementChild.textContent?.trim()) || getComputedStyle(node, "::before").content !== "none");
+      para = list && (s.listStyleType !== "none" || drawn) ? { bullet: list.localName === "ol" ? { type: "number" } : true, paraSpaceAfter: pt(parseFloat(s.marginBottom) || 0) } : { paraSpaceAfter: pt(parseFloat(s.marginBottom) || 0) };
     }
     node.childNodes.forEach(walk);
     if (block) { end(); para = {}; }
@@ -234,14 +261,19 @@ function chart(pptx: Pptx, out: PSlide, piece: HTMLElement, at: Record<string, n
   const font = face(getComputedStyle(piece).fontFamily);
   probe.remove();
   const round = data.type === "pie" || data.type === "donut";
+  const one = !round && data.series.length === 1;
+  const values = one && data.labels.length <= 12;
+  const colors = one && /bar/u.test(data.type) && data.highlight !== undefined ? data.labels.map((_, i) => (i === data.highlight ? palette[0] : palette[2])) : one ? palette.slice(0, 1) : palette;
+  const unit = (data.unit ?? "").replace(/["\\]/gu, "");
+  const format = /^[$€£]/u.test(unit) ? `"${unit}"#,##0.##` : `#,##0.##"${unit && !/^[%°]/u.test(unit) ? " " : ""}${unit.trim()}"`;
   const type = { bar: pptx.ChartType.bar, hbar: pptx.ChartType.bar, line: pptx.ChartType.line, area: pptx.ChartType.area, pie: pptx.ChartType.pie, donut: pptx.ChartType.doughnut }[data.type];
   out.addChart(type as never, (round ? data.series.slice(0, 1) : data.series).map((s) => ({ name: s.name || "Values", labels: data.labels, values: s.values })), {
     ...at,
-    ...(data.type === "hbar" ? { barDir: "bar", catAxisOrientation: "maxMin", valAxisHidden: true } : {}),
-    chartColors: palette, showLegend: round || data.series.length > 1, legendPos: round ? "r" : "t", legendColor: ink, legendFontFace: font, legendFontSize: 14,
+    ...(data.type === "hbar" ? { barDir: "bar", catAxisOrientation: "maxMin" } : {}),
+    chartColors: colors, showLegend: round || data.series.length > 1, legendPos: round ? "r" : "t", legendColor: ink, legendFontFace: font, legendFontSize: 14,
     catAxisLabelColor: ink, valAxisLabelColor: ink, catAxisLabelFontFace: font, valAxisLabelFontFace: font, catAxisLabelFontSize: 14, valAxisLabelFontSize: 14,
-    showValue: !round && data.series.length === 1 && data.labels.length <= 12, dataLabelColor: round ? "FFFFFF" : ink, dataLabelFontSize: 14, dataLabelFontFace: font,
-    ...(data.unit === "%" ? { dataLabelFormatCode: '0.##"%"', valAxisLabelFormatCode: '0.##"%"' } : {}),
+    showValue: values, valAxisHidden: values, dataLabelColor: round ? "FFFFFF" : ink, dataLabelFontSize: 14, dataLabelFontFace: font,
+    ...(unit ? { dataLabelFormatCode: format, valAxisLabelFormatCode: format } : {}),
     valGridLine: { style: "none" }, altText: piece.querySelector("svg")?.getAttribute("aria-label") ?? "Chart",
   } as never);
 }

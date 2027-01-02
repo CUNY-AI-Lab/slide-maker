@@ -10,14 +10,16 @@ import { startGatewayProxy } from "./dev/gateway-proxy.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const config = "scripts/dev/wrangler.dev.jsonc";
 const port = process.env.PORT || "8787";
+// STATE keeps a second server's data apart from the first's.
+const state = process.env.STATE ? ["--persist-to", process.env.STATE] : [];
 const run = (args) => spawnSync("npx", args, { cwd: root, stdio: "inherit" });
 
 if (!existsSync(`${root}client/dist/index.html`) || process.argv.includes("--build")) {
   if (run(["vite", "build", "--config", "client/vite.config.ts"]).status !== 0) process.exit(1);
 }
-if (run(["wrangler", "d1", "migrations", "apply", "cail-slides-dev", "--local", "-c", config]).status !== 0) process.exit(1);
+if (run(["wrangler", "d1", "migrations", "apply", "cail-slides-dev", "--local", "-c", config, ...state]).status !== 0) process.exit(1);
 
-const args = ["wrangler", "dev", "-c", config, "--port", port, "--ip", "127.0.0.1"];
+const args = ["wrangler", "dev", "-c", config, "--port", port, "--ip", "127.0.0.1", ...state];
 const key = process.env.CAIL_API_KEY?.trim();
 if (key) {
   const proxy = await startGatewayProxy(key);
