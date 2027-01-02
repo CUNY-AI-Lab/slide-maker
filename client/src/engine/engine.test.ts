@@ -110,7 +110,7 @@ describe("a model's answer", () => {
     expect(parseJson('Sure!\n```json\n{"a":[1,2,],}\n```')).toEqual({ a: [1, 2] });
     expect(() => parseJson("no")).toThrow("could not be read");
     const s = parseSection('```html\n<section id="s3" data-title="T" style="background:#000"><style>#s3 h1{color:red}</style><h1>Hi</h1><aside class="notes">Say it</aside></section>\n```')!;
-    expect(s).toMatchObject({ title: "T", notes: "Say it", bg: "background:#000", html: "<h1>Hi</h1>" });
+    expect(s).toMatchObject({ title: "T", bg: "background:#000", html: "<h1>Hi</h1>" });
     expect(s.css).toBe(".slide h1{color:red}");
     expect(parseSection("<section><h1>cut off")).toBeNull();
     expect(parseLook("<!-- look: calm --><style>.slide{--bg:#111;--ink:#fff}</style>")).toMatchObject({ note: "calm", vars: { "--bg": "#111", "--ink": "#fff" } });

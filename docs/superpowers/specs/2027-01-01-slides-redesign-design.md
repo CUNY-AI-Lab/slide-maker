@@ -87,7 +87,7 @@ Three briefs (a topic, rough notes, an article), three Gateway models, 7 or 8 sl
 - Charts hold their data. Selecting one opens its numbers and labels in a small table.
 - Labels inside diagrams and timelines can be clicked and retyped.
 - Deck style: colors and fonts in one place.
-- Speaker notes under each slide.
+- Speaker notes under each slide, written only by the person. Models never write them.
 - Undo and redo cover both hand edits and model edits.
 - Everything works from the keyboard.
 

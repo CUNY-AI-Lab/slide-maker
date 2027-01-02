@@ -173,7 +173,7 @@ export class Maker {
   /** Shows a slide as soon as it is laid out, then checks it with its picture and repairs it, at most twice. */
   private async accept(id: string, raw: RawSlide): Promise<void> {
     let done = await finish(this.deck, raw, this.options, this.deck.sources);
-    this.store.patchSlide(id, (s) => ({ html: done.html, css: done.css, bg: done.bg, flags: done.flags, notes: s.notes || raw.notes, title: s.title || raw.title, state: "ready" }), null);
+    this.store.patchSlide(id, (s) => ({ html: done.html, css: done.css, bg: done.bg, flags: done.flags, title: s.title || raw.title, state: "ready" }), null);
     for (let round = 0; round < 2 && (round === 0 || done.flags.length); round++) {
       const slide = this.store.slide(id);
       if (!slide || this.abort.signal.aborted) return;

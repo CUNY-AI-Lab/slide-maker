@@ -29,6 +29,8 @@ test("plans, makes, edits by hand, undoes, asks, publishes", async ({ page, cont
   await expect(title(page)).toHaveText("They struck before they could vote");
   // The fact with a source passes; the one without is offered for checking.
   await expect(page.locator(".claims li")).toContainText(["Some 9,000"]);
+  // The scripted model writes notes anyway; the app must not keep them. They are the person's to write.
+  await expect(page.getByLabel("Notes for the speaker")).toHaveValue("");
   await shot(page, "3-editor");
 
   // Move with the keyboard, write by hand.

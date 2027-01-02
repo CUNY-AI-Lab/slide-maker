@@ -17,6 +17,7 @@ people in and sends two signed identity headers, which the Worker checks (`worke
 - All slide HTML and CSS, from a model, a paste or storage, goes through `engine/clean.ts` before it touches the page.
   `e2e/files.spec.ts` has a hostile deck; extend it with any new kind of piece.
 - A model never overwrites what a person changed by hand. `engine/merge.ts` enforces this with `data-hand`.
+- Models never write speaker notes. They are the person's own words, typed or from their PowerPoint; `parseSection` drops any a model writes.
 - A public copy holds no notes, sources, file names or brief (`worker/src/publish.ts`).
 - Model calls use the person's own Gateway identity. Offer only models the Gateway lists as open-weight with zero retention.
 - Log no slide content, titles, file names or addresses. `scripts/check-logging.sh` checks.
