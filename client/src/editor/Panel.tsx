@@ -9,7 +9,7 @@ import { ask } from "../make/model";
 import { Maker } from "../make/pipeline";
 import { useDeck, type DeckStore } from "../store";
 import { Button, dollars, Working } from "../ui/bits";
-import { SlideView } from "../ui/SlideView";
+import { SlideView, useSize } from "../ui/SlideView";
 import type { CanvasHandle } from "./Canvas";
 import type { Change } from "./Editor";
 import { kindOf, setStyle } from "./pieces";
@@ -40,15 +40,18 @@ export function Panel(props: Props) {
 
 function Ask({ store, slide, model, session, piece, changes, setChanges, fail, done, redesign, running, canvas, clear }: Props) {
   const deck = useDeck(store);
-  const [words, setWords] = useState("");
-  const [scope, setScope] = useState<"slide" | "deck">("slide");
+  const { words, scope } = deck.editDraft ?? { words: "", scope: "slide" };
+  const setWords = (value: string) => store.change((d) => ({ ...d, editDraft: { words: value, scope: d.editDraft?.scope ?? "slide" } }), null);
+  const setScope = (value: "slide" | "deck") => store.change((d) => ({ ...d, editDraft: { words, scope: value } }), null);
   const [working, setWorking] = useState("");
   const [said, setSaid] = useState("");
   const maker = useRef<Maker | null>(null);
   const about = piece ? "piece" : scope;
+  const unavailable = running || slide.state !== "ready" || Boolean(store.busy[slide.id]) || store.save === "stale";
+  useEffect(() => () => maker.current?.abort.abort(), []);
   const send = async () => {
     const request = words.trim();
-    if (!request || !model || working) return;
+    if (!request || !model || working || unavailable || maker.current) return;
     setSaid("");
     const m = (maker.current = new Maker(store, model));
     try {
@@ -57,15 +60,17 @@ function Ask({ store, slide, model, session, piece, changes, setChanges, fail, d
         const id = slide.id;
         const made = await m.edit(id, request, piece ?? undefined);
         if (m.abort.signal.aborted) return;
-        const before = store.slide(id) as Slide;
+        const before = store.slide(id);
+        if (!before) return;
         store.patchSlide(id, { html: made.html, css: made.css, bg: made.bg, flags: made.flags });
         setChanges((c) => [...c.filter((x) => x.slideId !== id), { slideId: id, before: changes.find((x) => x.slideId === id)?.before ?? before, problems: [] }]);
       } else {
-        setWorking("Deciding what to change");
+        setWorking("Reviewing your request");
         const plan = await m.planDeck(request);
+        if (m.abort.signal.aborted) return;
         setSaid(plan.say);
         if (Object.keys(plan.vars).length) store.change((d) => ({ ...d, vars: { ...d.vars, ...plan.vars } }));
-        const queue = [...plan.slides];
+        const queue = plan.slides.filter((s) => store.slide(s.id)?.state === "ready");
         let n = 0;
         await Promise.all(Array.from({ length: 4 }, async () => {
           for (let next = queue.shift(); next && !m.abort.signal.aborted; next = queue.shift()) {
@@ -80,9 +85,12 @@ function Ask({ store, slide, model, session, piece, changes, setChanges, fail, d
           }
         }));
       }
-      setWords("");
+      if (!m.abort.signal.aborted && store.deck.editDraft === deck.editDraft) setWords("");
     } catch (e) {
-      if (!m.abort.signal.aborted) fail(e);
+      if (!m.abort.signal.aborted) {
+        m.abort.abort();
+        fail(e);
+      }
     } finally {
       setWorking("");
       maker.current = null;
@@ -97,17 +105,18 @@ function Ask({ store, slide, model, session, piece, changes, setChanges, fail, d
           {(["slide", "deck"] as const).map((s) => <label key={s}><input type="radio" name="scope" checked={scope === s} onChange={() => setScope(s)} />{s === "slide" ? "This slide" : "Every slide"}</label>)}
         </div>
       )}
-      <textarea aria-label="What to change" rows={3} value={words} onChange={(e) => setWords(e.target.value)} placeholder={about === "piece" ? "Make this shorter" : about === "slide" ? "Turn this into a timeline" : "Warmer colors, and fewer words everywhere"} onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && void send()} />
+      <label className="field">What to change<textarea maxLength={50_000} rows={3} value={words} onChange={(e) => setWords(e.target.value)} placeholder={about === "piece" ? "Make this shorter" : about === "slide" ? "Turn this into a timeline" : "Warmer colors, and fewer words everywhere"} onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && void send()} /></label>
       <div className="row">
         {session.models.length > 1 && <select aria-label="Model" value={model?.id} onChange={(e) => store.change((d) => ({ ...d, model: e.target.value }), null)}>{session.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>}
         <span className="grow" />
-        {working ? <Button onClick={() => maker.current?.abort.abort()}>Stop</Button> : <Button kind="main" type="submit" disabled={!words.trim() || !model || Boolean(store.busy[slide.id])}>Change it</Button>}
+        {working ? <Button onClick={() => maker.current?.abort.abort()}>Stop</Button> : <Button kind="main" type="submit" disabled={!words.trim() || !model || unavailable}>Change it</Button>}
       </div>
+      {slide.state !== "ready" && <p className="quiet-text">You can request changes once this slide is ready.</p>}
       {working && <Working>{working}…</Working>}
       {said && <p role="status">{said}</p>}
       {!working && !piece && slide.html && scope === "slide" && <button type="button" className="link" disabled={running || !model} onClick={() => redesign([slide.id])}>Redesign this slide, keeping its words</button>}
       {!working && image && <button type="button" className="link" onClick={() => { setWords(`Work the image with data-id="${piece}" into the layout of the slide.`); clear(); }}>Work the image into the layout</button>}
-      <p className="quiet-text">What you changed by hand stays as you made it.</p>
+      <p className="quiet-text">Your manual edits take priority.</p>
     </form>
   );
 }
@@ -115,6 +124,7 @@ function Ask({ store, slide, model, session, piece, changes, setChanges, fail, d
 function Changes({ store, changes, setChanges, open, slide }: Props) {
   const deck = useDeck(store);
   const url = store.drawOptions().assetUrl;
+  const [preview, size] = useSize<HTMLDivElement>();
   const mine = changes.find((c) => c.slideId === slide.id);
   const others = changes.filter((c) => c !== mine && store.slide(c.slideId));
   const drop = (id: string) => setChanges((c) => c.filter((x) => x.slideId !== id));
@@ -123,7 +133,7 @@ function Changes({ store, changes, setChanges, open, slide }: Props) {
       <h3>Changed slides</h3>
       {mine && <>
         <p>Before:</p>
-        <SlideView look={deck} slide={mine.before} assets={deck.assets} assetUrl={url} width={280} label="The slide before the change" />
+        <div ref={preview}>{size.width > 0 && <SlideView look={deck} slide={mine.before} assets={deck.assets} assetUrl={url} width={Math.min(size.width, 440)} label="The slide before the change" />}</div>
         {mine.problems.length > 0 && <ul className="warn">{mine.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
         <div className="row"><Button onClick={() => { store.patchSlide(slide.id, { html: mine.before.html, css: mine.before.css, bg: mine.before.bg, flags: mine.before.flags, deleted: mine.before.deleted }); drop(slide.id); }}>Put the old one back</Button><Button kind="main" onClick={() => { drop(slide.id); if (others[0]) open(others[0].slideId); }}>Keep the new one</Button></div>
       </>}

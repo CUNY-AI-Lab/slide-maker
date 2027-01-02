@@ -48,6 +48,25 @@ function metaPatch(raw: Record<string, unknown>): Partial<DeckMeta> {
   if (raw.search !== undefined) out.search = raw.search === true;
   if (raw.indexable !== undefined) out.indexable = raw.indexable === true;
   if (raw.importNotes !== undefined) out.importNotes = strings(raw.importNotes, 500, 500);
+  if (raw.generationStarted !== undefined) out.generationStarted = raw.generationStarted === true;
+  if (raw.editDraft !== undefined) {
+    const draft = raw.editDraft as Record<string, unknown>;
+    if (!draft || (draft.scope !== "slide" && draft.scope !== "deck")) throw bad();
+    out.editDraft = { words: str(draft.words, 50_000), scope: draft.scope };
+  }
+  if (raw.planning !== undefined) {
+    const draft = raw.planning as Record<string, unknown>;
+    if (!draft || typeof draft !== "object" || typeof draft.pending !== "boolean") throw bad();
+    const questions = (value: unknown, max: number) => list(value, max).map((item) => {
+      if (!item || typeof item !== "object") throw bad();
+      const pair = item as Record<string, unknown>;
+      return { question: str(pair.question, 4000), answer: str(pair.answer, 10_000) };
+    });
+    out.planning = {
+      questions: questions(draft.questions, 2), previous: questions(draft.previous, 100),
+      wish: str(draft.wish, 10_000), pending: draft.pending, problem: str(draft.problem, 1000), searchNote: str(draft.searchNote, 200),
+    };
+  }
   if (raw.vars !== undefined) {
     if (!raw.vars || typeof raw.vars !== "object") throw bad();
     out.vars = Object.fromEntries(Object.entries(raw.vars).slice(0, 40).map(([k, v]) => [str(k, 40), str(v, 200)]));

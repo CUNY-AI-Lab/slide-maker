@@ -48,6 +48,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ store, s
   const key = `${slide.id}|${slide.html}|${slide.css}|${slide.bg}`;
   useLayoutEffect(() => {
     if (!host.current) return;
+    const active = host.current.shadowRoot?.activeElement;
+    const focusId = active?.getAttribute("data-id");
     if (key !== held.current) editing.current = null;
     held.current = key;
     if (editing.current) return;
@@ -58,9 +60,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ store, s
       p.tabIndex = 0;
       if (p.localName !== "svg" && p.localName !== "img") {
         p.setAttribute("role", "group");
-        p.setAttribute("aria-label", `${NAMES[kindOf(p)] ?? "Piece"}. Enter to edit, arrow keys to move.`);
+        const hint = kindOf(p) === "text" ? "Enter to edit. " : "";
+        p.setAttribute("aria-label", `${NAMES[kindOf(p)] ?? "Piece"}. ${hint}Arrow keys to move.`);
       }
     }
+    if (focusId) findPiece(s, focusId)?.focus({ preventScroll: true });
     measure();
     void settle(s).then(() => section.current === s && measure());
   }, [key, deck.css, deck.vars, deck.assets]);
@@ -191,6 +195,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ store, s
   const drag = (e: React.PointerEvent, p: Piece, handle: (typeof HANDLES)[number] | "move") => {
     if (!section.current || e.button) return;
     const from = boxOf(p, section.current);
+    const original = p.style.cssText;
+    const hand = p.getAttribute("data-hand");
     const text = kindOf(p) === "text";
     const keep = ["image", "embed"].includes(kindOf(p)) && handle.length === 2;
     const ratio = from.width / from.height;
@@ -228,12 +234,21 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ store, s
       setGuides(shown);
       measure();
     };
-    const up = () => {
+    const up = (event: PointerEvent) => {
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", up);
       target.removeEventListener("pointercancel", up);
       setGuides([]);
       if (!moved) return;
+      if (event.type === "pointercancel") {
+        if (section.current?.contains(p)) {
+          p.style.cssText = original;
+          if (hand === null) p.removeAttribute("data-hand");
+          else p.setAttribute("data-hand", hand);
+          measure();
+        }
+        return;
+      }
       // A chart is drawn for its box, so it is drawn again at the new size.
       if (kindOf(p) === "chart") { redraw(); store.patchSlide(slide.id, { html: storedHtml(section.current as HTMLElement) }); }
       else commit();
@@ -268,6 +283,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ store, s
     const field = (e: Event) => (e.composedPath()[0] as HTMLElement)?.closest?.("input, textarea, select, [contenteditable]");
     const copy = (e: ClipboardEvent) => {
       const p = found();
+      // Native selections, including questions and review text outside the canvas, always win.
+      if (!getSelection()?.isCollapsed || document.activeElement !== host.current) return;
       if (!p || field(e) || editing.current || !e.clipboardData || document.querySelector("dialog[open]")) return;
       const c = document.createElement("section");
       c.append(p.cloneNode(true));
@@ -283,7 +300,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ store, s
         document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
         return;
       }
-      if (field(e) || locked) return;
+      if (field(e) || locked || (document.activeElement !== host.current && document.activeElement !== document.body)) return;
       const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
       const held = e.clipboardData.getData(CLIP);
       const text = e.clipboardData.getData("text/plain").trim();
@@ -317,12 +334,22 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ store, s
           if (editing.current) { if (p === editing.current) return; stopTyping(); }
           select(p?.dataset.id ?? null);
           // Text under a new selection must not be painted as selected while dragging.
-          if (p && !locked) { e.preventDefault(); p.focus({ preventScroll: true }); drag(e, p, "move"); }
+          if (p && !locked) {
+            e.preventDefault();
+            p.focus({ preventScroll: true });
+            // A first touch selects without moving the piece while the page scrolls.
+            if (e.pointerType !== "touch" || selected === p.dataset.id) drag(e, p, "move");
+          }
         }}
         onDoubleClick={(e) => { const p = pressed.current; if (p && !editing.current) startTyping(p, { x: e.clientX, y: e.clientY }); }}
         onClick={(e) => (e.nativeEvent.composedPath() as HTMLElement[]).some((el) => el.localName === "a") && e.preventDefault()}
         onFocus={(e) => { const p = pieceIn(e); if (p && !editing.current && p.dataset.id !== selected) select(p.dataset.id ?? null); }}
-        onInput={measure}
+        onInput={() => {
+          const p = editing.current;
+          if (!p) return;
+          markHand(p, "text");
+          commit(`write-${slide.id}-${p.dataset.id}`);
+        }}
         onBlur={(e) => { if (editing.current && !(e.relatedTarget as HTMLElement | null)?.closest?.(".format")) setTimeout(() => editing.current && host.current?.shadowRoot?.activeElement !== editing.current && !document.activeElement?.closest(".format") && stopTyping(), 0); }}
       />
       {guides.map(([axis, v]) => <i key={axis} className={`guide ${axis}`} style={axis === "x" ? { left: v * k } : { top: v * k }} />)}

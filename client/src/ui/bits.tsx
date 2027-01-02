@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import "./surfaces.css";
 
 const PATHS: Record<string, string> = {
   back: "M15 5l-7 7 7 7", undo: "M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12", redo: "M15 7l5 5-5 5M20 12H10a6 6 0 0 0 0 12",
@@ -26,13 +27,23 @@ export function Button({ icon, kind = "plain", label, on, children, className = 
 export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => d?.close();
+    if (!d) return;
+    const trigger = document.activeElement;
+    d.showModal();
+    d.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
+    return () => {
+      d.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
   }, []);
   return (
-    <dialog ref={ref} className={wide ? "dialog wide" : "dialog"} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }} onMouseDown={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className={wide ? "dialog wide" : "dialog"} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => {
+      if (e.target !== ref.current) return;
+      const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
+      if (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom) onClose();
+    }}>
       <div className="dialog-body">
         <header>
           <h2 id={id}>{title}</h2>
@@ -44,28 +55,109 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
   );
 }
 
-export function Menu({ label, icon, children, kind = "plain" }: { label: string; icon?: string; children: ReactNode; kind?: ButtonProps["kind"] }) {
+interface MenuProps {
+  label: string;
+  icon?: string;
+  children: ReactNode;
+  kind?: ButtonProps["kind"];
+  className?: string;
+  trigger?: ReactNode;
+  closeOnAction?: boolean;
+}
+
+/** Anchor to the visible part of the page, even when the toolbar scrolls or the keyboard opens. */
+function placeMenu(menu: HTMLDetailsElement) {
+  const list = menu.querySelector<HTMLElement>(".menu-list");
+  const box = menu.querySelector("summary")?.getBoundingClientRect();
+  if (!list || !box) return;
+  const viewport = window.visualViewport;
+  const left = (viewport?.offsetLeft ?? 0) + 8;
+  const top = (viewport?.offsetTop ?? 0) + 8;
+  const width = (viewport?.width ?? window.innerWidth) - 16;
+  const height = (viewport?.height ?? window.innerHeight) - 16;
+  list.style.maxWidth = `${width}px`;
+  const below = top + height - box.bottom - 4;
+  const above = box.top - top - 4;
+  const up = below < list.scrollHeight && above > below;
+  const space = Math.min(height, Math.max(88, up ? above : below));
+  list.style.maxHeight = `${space}px`;
+  const x = menu.closest(".bar") ? box.right - list.offsetWidth : box.left;
+  const y = up ? box.top - list.offsetHeight - 4 : box.bottom + 4;
+  list.style.left = `${Math.max(left, Math.min(x, left + width - list.offsetWidth))}px`;
+  list.style.top = `${Math.max(top, Math.min(y, top + height - list.offsetHeight))}px`;
+}
+
+export function Menu({ label, icon, children, kind = "plain", className = "", trigger, closeOnAction = true }: MenuProps) {
   const ref = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const away = (e: Event) => ref.current && !e.composedPath().includes(ref.current) && (ref.current.open = false);
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !ref.current?.open) return;
-      ref.current.open = false;
-      ref.current.querySelector("summary")?.focus();
-    };
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    if (!menu || !open) return;
+    const place = () => placeMenu(menu);
+    const away = (e: Event) => { if (!e.composedPath().includes(menu)) menu.open = false; };
+    const watch = new ResizeObserver(place);
+    watch.observe(menu);
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    window.visualViewport?.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("scroll", place);
     document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
-  }, []);
+    document.addEventListener("focusin", away);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      window.visualViewport?.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("scroll", place);
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("focusin", away);
+    };
+  }, [open]);
+
+  const close = (menu: HTMLDetailsElement) => {
+    menu.open = false;
+    menu.querySelector("summary")?.focus({ preventScroll: true });
+  };
   return (
-    <details ref={ref} className="menu">
-      <summary className={`btn ${kind}`}>{icon && <Icon name={icon} />}{label}</summary>
-      <div className="menu-list" onClick={(e) => (e.target as HTMLElement).closest("button") && ref.current && (ref.current.open = false)}>{children}</div>
+    <details ref={ref} className={`menu ${className}`} onToggle={(e) => setOpen(e.currentTarget.open)}
+      onKeyDown={(e) => {
+        const menu = e.currentTarget;
+        if (e.key === "Escape" && menu.open) {
+          e.preventDefault();
+          e.stopPropagation();
+          close(menu);
+        } else if (["ArrowUp", "ArrowDown"].includes(e.key) && !(e.target instanceof HTMLInputElement)) {
+          e.preventDefault();
+          e.stopPropagation();
+          menu.open = true;
+          placeMenu(menu);
+          const items = [...menu.querySelectorAll<HTMLButtonElement>("button:enabled")].filter((button) => button.getClientRects().length);
+          if (!items.length) return;
+          const at = items.indexOf(document.activeElement as HTMLButtonElement);
+          const next = e.key === "ArrowDown" ? at + 1 : (at <= 0 ? items.length : at) - 1;
+          items[next % items.length]?.focus();
+        }
+      }}>
+      <summary className={`btn ${kind}`} aria-label={trigger ? label : undefined} title={trigger ? label : undefined}>{icon && <Icon name={icon} />}{trigger ?? label}</summary>
+      <div className="menu-list" onClick={(e) => {
+        if (!closeOnAction || !ref.current || !(e.target as HTMLElement).closest("button")) return;
+        if (e.currentTarget.contains(document.activeElement)) close(ref.current);
+        else ref.current.open = false;
+      }}>{children}</div>
     </details>
   );
 }
 
 export const Problem = ({ children }: { children: ReactNode }) => <p className="problem" role="alert">{children}</p>;
-export const Working = ({ children }: { children: ReactNode }) => <p className="working" role="status"><span className="spin" aria-hidden="true" />{children}</p>;
+/** Fast operations never paint a spinner. Step results and errors are displayed separately. */
+export function Working({ children }: { children: ReactNode }) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), 300);
+    return () => clearTimeout(timer);
+  }, []);
+  return visible ? <p className="working" role="status"><span className="spin" aria-hidden="true" />{children}</p> : null;
+}
 export const dollars = (n: number) => (n < 0.005 ? "less than 1¢" : n < 1 ? `about ${Math.round(n * 100)}¢` : `about $${n.toFixed(2)}`);
 export const dateText = (ms: number) => new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });

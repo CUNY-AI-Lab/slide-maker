@@ -12,14 +12,17 @@ import { Button, dateText, Dialog, dollars, Problem, Working } from "../ui/bits"
 type PptxUse = "edit" | "redesign" | "material";
 interface Held { key: string; file: File; read?: ReadFile; problem?: string }
 
+// Retain an unfinished request across in-app navigation only. No notes or files in browser storage.
+let draft: { brief: string; model: string; search: boolean; use: PptxUse; files: Held[] } | undefined;
+
 const create = (meta: Partial<DeckMeta>) => api.post<{ id: string }>("/decks", meta);
 
 export function Home({ session }: { session: SessionInfo | null }) {
-  const [brief, setBrief] = useState("");
-  const [files, setFiles] = useState<Held[]>([]);
-  const [model, setModel] = useState("");
-  const [search, setSearch] = useState(true);
-  const [use, setUse] = useState<PptxUse>("redesign");
+  const [brief, setBrief] = useState(draft?.brief ?? "");
+  const [files, setFiles] = useState<Held[]>(draft?.files ?? []);
+  const [model, setModel] = useState(draft?.model ?? "");
+  const [search, setSearch] = useState(draft?.search ?? true);
+  const [use, setUse] = useState<PptxUse>(draft?.use ?? "redesign");
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   const [over, setOver] = useState(false);
@@ -30,7 +33,22 @@ export function Home({ session }: { session: SessionInfo | null }) {
   const importing = decks.length === 1 && use !== "material";
   const reading = files.some((f) => !f.read && !f.problem);
 
+  const needsModel = !(importing && use === "edit");
+  const canStart = !busy && !reading && (!needsModel || chosen) && (brief.trim() || files.length) && !files.some((f) => f.problem);
+  useEffect(() => {
+    document.title = "CAIL Slides · CUNY AI Lab";
+  }, []);
+  useEffect(() => {
+    if (busy) return;
+    draft = { brief, model, search, use, files: files.filter((f) => f.read || f.problem) };
+    if (!brief.trim() && !files.length) return;
+    const leaving = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", leaving);
+    return () => window.removeEventListener("beforeunload", leaving);
+  }, [brief, model, search, use, files, busy]);
+
   const add = (list: Iterable<File>) => {
+    if (busy) return;
     for (const file of list) {
       const key = crypto.randomUUID();
       setFiles((f) => [...f, { key, file }]);
@@ -42,6 +60,7 @@ export function Home({ session }: { session: SessionInfo | null }) {
   };
 
   const start = async () => {
+    if (!canStart) return;
     setProblem("");
     try {
       if (importing) {
@@ -68,6 +87,7 @@ export function Home({ session }: { session: SessionInfo | null }) {
           throw e;
         }
         intent.current = { deck: id, redesign: use === "redesign", wish: brief };
+        draft = undefined;
         return go(`/d/${id}`);
       }
       setBusy("Starting");
@@ -81,7 +101,10 @@ export function Home({ session }: { session: SessionInfo | null }) {
         const stored = await storeImage(id, image.blob, image.name, image.from ? { from: image.from } : {}).catch(() => null);
         if (stored) assets.push(stored);
       }
-      if (assets.length) await api.patch(`/decks/${id}`, { baseRev: 1, meta: { assets } });
+      const skipped = images.length - assets.length;
+      const importNotes = skipped ? [`${skipped} ${skipped === 1 ? "image could" : "images could"} not be added. Try again with the Image button.`] : [];
+      if (images.length) await api.patch(`/decks/${id}`, { baseRev: 1, meta: { assets, importNotes } });
+      draft = undefined;
       go(`/d/${id}`);
     } catch (e) {
       setProblem(messageOf(e));
@@ -89,6 +112,8 @@ export function Home({ session }: { session: SessionInfo | null }) {
     }
   };
   const blank = async () => {
+    if (busy) return;
+    setProblem("");
     setBusy("Starting");
     try {
       const { id } = await create({ model: chosen?.id ?? "" });
@@ -111,24 +136,32 @@ export function Home({ session }: { session: SessionInfo | null }) {
         {quota && <span className="quiet-text">{dollars(quota.remaining).replace("about ", "")} of your allowance left</span>}
       </header>
       <main>
-        <h1>What is the presentation?</h1>
+        <div className="intro">
+          <h1>Start a presentation</h1>
+          <p id="steps">Add a topic or files, answer any questions, then review the plan before you make the slides.</p>
+        </div>
         <form className={`composer ${over ? "over" : ""}`} onSubmit={(e) => { e.preventDefault(); void start(); }}>
-          <label className="sr" htmlFor="brief">Describe the presentation</label>
-          <textarea id="brief" rows={6} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={importing ? "Anything to keep in mind? You can leave this empty." : "Say what it is about, who will be in the room and how long you have. Or paste an outline, a draft or your notes."} />
+          <label className="brief-label" htmlFor="brief">Describe the presentation</label>
+          <textarea id="brief" rows={4} readOnly={Boolean(busy)} aria-describedby="steps privacy" value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={importing ? "Anything to keep in mind? You can leave this empty." : "Include your audience and time limit, or paste an outline, a draft or your notes."} />
           {files.length > 0 && (
-            <ul className="files">
+            <ul className="files" aria-label="Selected files" aria-live="polite">
               {files.map((f) => (
                 <li key={f.key} className={f.problem ? "bad" : ""}>
                   <span>{f.file.name}</span>
-                  <small>{f.problem ?? (f.read ? "" : "Reading…")}</small>
-                  <Button icon="close" kind="quiet" label={`Remove ${f.file.name}`} onClick={() => setFiles(files.filter((x) => x.key !== f.key))} />
+                  <small>{f.problem ?? (f.read ? "Ready" : "Reading…")}</small>
+                  <Button icon="close" kind="quiet" label={`Remove ${f.file.name}`} disabled={Boolean(busy)} onClick={(e) => {
+                    const row = e.currentTarget.closest("li");
+                    const next = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector("button");
+                    (next ?? pick.current?.parentElement?.querySelector("button"))?.focus();
+                    setFiles(files.filter((x) => x.key !== f.key));
+                  }} />
                 </li>
               ))}
             </ul>
           )}
           {decks.length === 1 && (
-            <fieldset className="choice">
-              <legend>What should happen to {decks[0]?.file.name}?</legend>
+            <fieldset className="choice" disabled={Boolean(busy)}>
+              <legend>Choose how to use {decks[0]?.file.name}</legend>
               {([["redesign", "Redesign it", "Same words, numbers and images, in a new design. You can keep any original slide."], ["edit", "Open it as it is", "Your slides, close to how they look now, ready to edit."], ["material", "Use it as material", "Read it, and make a new presentation from it."]] as const).map(([v, name, what]) => (
                 <label key={v}><input type="radio" name="use" checked={use === v} onChange={() => setUse(v)} /><span><strong>{name}</strong>{what}</span></label>
               ))}
@@ -136,22 +169,26 @@ export function Home({ session }: { session: SessionInfo | null }) {
           )}
           <div className="composer-row">
             <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { add(e.target.files ?? []); e.target.value = ""; }} />
-            <Button icon="plus" onClick={() => pick.current?.click()}>Add files</Button>
+            <Button icon="plus" disabled={Boolean(busy)} onClick={() => pick.current?.click()}>Add files</Button>
             {models.length > 1 && (
-              <label className="inline">Model
-                <select value={chosen?.id ?? ""} onChange={(e) => setModel(e.target.value)}>
-                  {models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.note ? ` (${m.note})` : ""}</option>)}
+              <label className="inline model-picker"><span>Model{chosen?.note && <span id="model-note" className="quiet-text"> · {chosen.note}</span>}</span>
+                <select aria-label="Model" aria-describedby={chosen?.note ? "model-note" : undefined} disabled={Boolean(busy)} value={chosen?.id ?? ""} onChange={(e) => setModel(e.target.value)}>
+                  {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>
               </label>
             )}
-            {!importing && !files.length && <label className="inline check"><input type="checkbox" checked={search} onChange={(e) => setSearch(e.target.checked)} />Look things up on the web</label>}
-            <span className="grow" />
-            <Button kind="main" type="submit" disabled={Boolean(busy) || reading || (!brief.trim() && !files.some((f) => f.read)) || (!session && !(importing && use === "edit"))}>{importing ? (use === "redesign" ? "Redesign it" : "Open it") : "Plan the slides"}</Button>
+            {!importing && !files.length && <label className="inline check"><input type="checkbox" disabled={Boolean(busy)} checked={search} onChange={(e) => setSearch(e.target.checked)} />Look things up on the web</label>}
+          </div>
+          {files.some((f) => f.problem) && <Problem>Remove the files that could not be read before you continue.</Problem>}
+          {needsModel && session && !chosen && <Problem>No model is available right now. Try again later or start with an empty slide.</Problem>}
+          <div className="start-actions">
+            <Button kind="main" type="submit" disabled={!canStart}>{importing ? (use === "redesign" ? "Redesign it" : "Open it") : "Plan the slides"}</Button>
+            <Button kind="quiet" disabled={Boolean(busy)} onClick={() => void blank()}>Start with an empty slide</Button>
           </div>
           {busy && <Working>{busy}…</Working>}
           {problem && <Problem>{problem}</Problem>}
         </form>
-        <p className="quiet-text">PDF, Word, PowerPoint, text and images. Files are read on your computer. What you write, the text, and small copies of images go to an open model that keeps no record of them. Please do not add student records or other confidential information. <button type="button" className="link" disabled={Boolean(busy)} onClick={() => void blank()}>Start with an empty slide instead</button></p>
+        <p id="privacy" className="quiet-text">Add PDF, Word, PowerPoint, text or image files. Your device reads the files. The model processes your prompt, text and image previews without retaining them. Exclude student records and confidential information.</p>
         <Decks />
       </main>
     </div>
@@ -162,28 +199,47 @@ function Decks() {
   const [decks, setDecks] = useState<DeckRow[] | null>(null);
   const [problem, setProblem] = useState("");
   const [gone, setGone] = useState<DeckRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const remove = async () => {
+    if (!gone || deleting) return;
+    const index = decks?.indexOf(gone) ?? 0;
+    const row = list.current?.children[index];
+    const next = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector("a") ?? document.getElementById("brief");
+    setDeleting(true);
+    try {
+      await api.del(`/decks/${gone.id}`);
+      setDecks((rows) => rows?.filter((d) => d.id !== gone.id) ?? null);
+      setGone(null);
+      requestAnimationFrame(() => next?.focus());
+    } catch (e) {
+      setProblem(messageOf(e));
+      setGone(null);
+    } finally { setDeleting(false); }
+  };
   const load = () => api.get<{ decks: DeckRow[] }>("/decks").then((r) => setDecks(r.decks), (e: unknown) => setProblem(messageOf(e)));
   useEffect(() => void load(), []);
-  if (problem) return <Problem>{problem}</Problem>;
-  if (!decks?.length) return null;
+  if (!decks?.length) return problem ? <Problem>{problem}</Problem> : null;
   const soon = (d: DeckRow) => d.deleteAfter - Date.now() < 45 * 86_400_000;
   return (
     <section className="decks" aria-labelledby="decks">
       <h2 id="decks">Your presentations</h2>
-      <ul>
+      {problem && <Problem>{problem}</Problem>}
+      <ul ref={list}>
         {decks.map((d) => (
           <li key={d.id}>
-            <a href={`/slides/d/${d.id}`} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(`/d/${d.id}`); }}>{d.title}</a>
+            <a href={`/slides/d/${d.id}`} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(`/d/${d.id}`); }}>{d.title || "Untitled presentation"}</a>
             <span className="quiet-text">{d.slideCount} {d.slideCount === 1 ? "slide" : "slides"}, {soon(d) ? <strong>deleted on {dateText(d.deleteAfter)} unless you open it</strong> : `opened ${dateText(d.lastActiveAt)}`}</span>
             {d.publicId && <a className="chip" href={`/slides/p/${d.publicId}`} target="_blank" rel="noopener">Public</a>}
-            <Button icon="trash" kind="quiet" label={`Delete ${d.title}`} onClick={() => setGone(d)} />
+            <Button icon="trash" kind="quiet" label={`Delete ${d.title || "Untitled presentation"}`} disabled={deleting} onClick={() => { setProblem(""); setGone(d); }} />
           </li>
         ))}
       </ul>
       {gone && (
         <Dialog title="Delete this presentation?" onClose={() => setGone(null)}>
           <p>“{gone.title}” and its images will be deleted for good{gone.publicId ? ", and its public page will stop working" : ""}.</p>
-          <div className="row end"><Button onClick={() => setGone(null)}>Keep it</Button><Button kind="danger" onClick={() => void api.del(`/decks/${gone.id}`).then(load, (e: unknown) => setProblem(messageOf(e))).finally(() => setGone(null))}>Delete it</Button></div>
+          {deleting && <Working>Deleting…</Working>}
+          <div className="row end"><Button disabled={deleting} onClick={() => setGone(null)}>Cancel</Button><Button kind="danger" disabled={deleting} onClick={() => void remove()}>Delete it</Button></div>
         </Dialog>
       )}
     </section>

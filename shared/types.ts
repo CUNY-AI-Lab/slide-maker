@@ -20,7 +20,22 @@ export interface Slide {
 }
 export interface Source { id: string; name: string; kind: "file" | "web"; url?: string; text: string }
 export interface Asset { id: string; name: string; type: string; width: number; height: number; alt: string; from?: string; bytes?: number }
+/** Private drafts and earlier questions belong to this deck, even before it has a slide. */
+export interface PlanQuestion { question: string; answer: string }
+export interface PlanDraft {
+  questions: PlanQuestion[];
+  previous: PlanQuestion[];
+  wish: string;
+  /** Saved before a model call. Reopening a pending draft requires an explicit retry. */
+  pending: boolean;
+  problem: string;
+  searchNote: string;
+}
 export interface DeckMeta {
+  planning?: PlanDraft;
+  generationStarted?: boolean;
+  /** Unsent instructions in the private editor. Never included in a public deck. */
+  editDraft?: { words: string; scope: "slide" | "deck" };
   title: string;
   brief: string;
   /** Shared stylesheet, and the deck's colors and fonts. */

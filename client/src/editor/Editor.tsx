@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Asset, Deck, SessionInfo, Slide } from "../../../shared/types";
 import { api, messageOf } from "../api";
-import { openClaims } from "../engine/facts";
+import { Progress } from "./Progress";
+import { SlideNav } from "./SlideNav";
 import { H, W } from "../engine/slide";
 import { storeImage } from "../images";
 import { Maker, type Outline as Plan } from "../make/pipeline";
@@ -10,12 +11,12 @@ import { redesignLook, redesignSlide } from "../make/redesign";
 import { go, intent } from "../route";
 import { blankSlide, DeckStore, useDeck } from "../store";
 import { Button, Menu, Problem, Working } from "../ui/bits";
-import { fit, SlideView, useSize } from "../ui/SlideView";
-import { Show } from "../view/Show";
+import { fit, useSize } from "../ui/SlideView";
+import { Show, SlideText } from "../view/Show";
 import { Canvas, type CanvasHandle } from "./Canvas";
 import { EmbedDialog, ImageDialog, ShareDialog, SourcesDialog } from "./dialogs";
 import { Format } from "./Format";
-import { Outline } from "./Outline";
+import { Outline, PlanReview } from "./Outline";
 import { Panel } from "./Panel";
 import { kindOf, newChart, newImage, newLine, newShape, newTable, newText, replaceImage } from "./pieces";
 
@@ -37,10 +38,15 @@ export default function EditorPage({ id, session, refresh }: { id: string; sessi
 
 function Editor({ store, session, refresh }: { store: DeckStore; session: SessionInfo; refresh: () => void }) {
   const deck = useDeck(store);
-  const [current, setCurrent] = useState(deck.slides[0]?.id ?? "");
+  const [current, setCurrent] = useState(() => {
+    const saved = history.state?.slide;
+    return (deck.slides.find((s) => s.id === saved) ?? deck.slides[0])?.id ?? "";
+  });
   const [piece, setPiece] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"" | "image" | "embed" | "share" | "sources">("");
+  const [dialog, setDialog] = useState<"" | "image" | "embed" | "share" | "sources" | "plan">("");
   const [problem, setProblem] = useState("");
+  const [makeError, setMakeError] = useState("");
+  const [result, setResult] = useState("");
   const [note, setNote] = useState("");
   const [running, setRunning] = useState<"" | "make" | "redesign" | "export">("");
   const [changes, setChanges] = useState<Change[]>([]);
@@ -53,29 +59,60 @@ function Editor({ store, session, refresh }: { store: DeckStore; session: Sessio
   const slide = deck.slides[index];
   const model = session.models.find((m) => m.id === deck.model) ?? session.models[0];
   const width = fit(size.width - 32, size.height - 32);
-  const planning = Boolean(deck.slides.length === 0 || (deck.slides.every((s) => s.state === "planned") && !deck.css)) && running !== "make";
-  const unmade = deck.slides.filter((s) => s.state !== "ready" && !store.busy[s.id]).length;
-
+  const planning = !deck.slides.length || (!deck.generationStarted && !deck.css && deck.slides.every((s) => s.state === "planned"));
+  const generating = running === "make" || running === "redesign";
+  const blocked = Boolean(running || store.save === "stale" || store.save === "failed");
+  const progress = useRef<HTMLDivElement>(null);
+  const work = useRef<HTMLElement>(null);
   const open = (id: string) => { setPiece(null); setCurrent(id); };
-  const fail = (e: unknown) => setProblem(isQuota(e) ? "Your allowance has run out. What is finished is saved, and you can go on editing by hand. Continue when your allowance renews." : messageOf(e));
+  // History entries hold only a slide id. Browser Back and reload restore this view independently per tab.
+  useEffect(() => {
+    if (slide && !planning) history.replaceState({ ...history.state, slide: slide.id }, "");
+  }, [slide?.id, planning]);
+  const explain = (e: unknown) => isQuota(e) ? "Your allowance has run out. You can edit finished slides by hand and resume when your allowance renews." : messageOf(e);
+  const fail = (e: unknown) => setProblem(explain(e));
 
   const make = async () => {
-    if (!model || running) return;
+    if (!model || blocked || maker.current) return;
     setProblem("");
+    setMakeError("");
+    setResult("");
     setRunning("make");
-    maker.current = new Maker(store, model);
-    if (!slide) setCurrent(deck.slides[0]?.id ?? "");
-    try { await maker.current.run(); } catch (e) { if (!maker.current.abort.signal.aborted) fail(e); } finally { setRunning(""); maker.current = null; refresh(); }
+    const job = (maker.current = new Maker(store, model));
+    if (planning) {
+      store.clearHistory();
+      store.change((d) => ({ ...d, generationStarted: true }), null);
+      open(deck.slides[0]?.id ?? "");
+    }
+    requestAnimationFrame(() => progress.current?.focus());
+    try {
+      // Persist the approved plan before the first model call. A reload must not lose recent edits.
+      if (planning) await Promise.race([
+        store.flush(),
+        new Promise<void>((resolve) => job.abort.signal.addEventListener("abort", () => resolve(), { once: true })),
+      ]);
+      if (job.abort.signal.aborted) return;
+      if (planning && (store.save === "failed" || store.save === "stale")) throw new Error("Save the presentation before you resume.");
+      await job.run();
+    } catch (e) {
+      if (!job.abort.signal.aborted) setMakeError(explain(e));
+    } finally {
+      setRunning("");
+      maker.current = null;
+      refresh();
+    }
   };
   const accept = (plan: Plan, slides: Slide[]) => {
-    store.change((d) => ({ ...d, title: plan.title, slides }), null);
+    store.clearHistory();
+    store.change((d) => ({ ...d, title: plan.title, slides, generationStarted: false }), null);
     setCurrent(slides[0]?.id ?? "");
   };
 
   /** Redesigns these slides. Each new one goes in place at once, and the old one can be put back. */
   const redesign = useCallback(async (ids: string[], wish = "") => {
-    if (!model || running) return;
+    if (!model || running || stopRedesign.current) return;
     setProblem("");
+    setResult("");
     setRunning("redesign");
     const stop = (stopRedesign.current = new AbortController());
     try {
@@ -84,13 +121,15 @@ function Editor({ store, session, refresh }: { store: DeckStore; session: Sessio
         const own = `.slide{${Object.entries(store.deck.vars).map(([k, v]) => `${k}:${v}`).join(";")}}`;
         setNote("Designing a look for your slides");
         const look = await redesignLook(store, model, stop.signal, wish);
+        if (stop.signal.aborted) return;
         store.change((d) => ({ ...d, ...look, slides: d.slides.map((s) => ({ ...s, css: `${own}\n${s.css}` })) }), null);
       }
       setNote("");
       const queue = [...ids];
-      let broken: unknown = null;
+      let changed = 0;
       await Promise.all(Array.from({ length: 4 }, async () => {
-        for (let next = queue.shift(); next && !broken && !stop.signal.aborted; next = queue.shift()) {
+        while (queue.length && !stop.signal.aborted) {
+          const next = queue.shift()!;
           const before = store.slide(next);
           if (!before?.html) continue;
           store.setBusy(next, "Redesigning");
@@ -98,19 +137,22 @@ function Editor({ store, session, refresh }: { store: DeckStore; session: Sessio
             const made = await redesignSlide(store, model, before, stop.signal, wish);
             const now = store.slide(next);
             // Edited meanwhile: the person's version stays.
-            if (now && now.html === before.html) {
+            if (!stop.signal.aborted && now && now.html === before.html) {
+              changed++;
               store.patchSlide(next, { html: made.slide.html, css: made.slide.css, bg: made.slide.bg, flags: made.slide.flags, deleted: [] });
-              setChanges((c) => [...c.filter((x) => x.slideId !== next), { slideId: next as string, before, problems: made.problems }]);
+              setChanges((c) => [...c.filter((x) => x.slideId !== next), { slideId: next, before, problems: made.problems }]);
             }
           } catch (e) {
-            if (isQuota(e)) broken = e;
-            else if (!stop.signal.aborted) setProblem(`Slide ${store.deck.slides.findIndex((s) => s.id === next) + 1} was left as it was: ${messageOf(e)}`);
+            if (!stop.signal.aborted) {
+              stop.abort();
+              setProblem(`Redesign stopped on slide ${store.deck.slides.findIndex((s) => s.id === next) + 1}. ${explain(e)}`);
+            }
           } finally {
             store.setBusy(next, null);
           }
         }
       }));
-      if (broken) throw broken;
+      setResult(`${stop.signal.aborted ? "Redesign stopped. " : ""}${changed} of ${ids.length} slides redesigned.`);
     } catch (e) {
       if (!stop.signal.aborted) fail(e);
     } finally {
@@ -158,16 +200,19 @@ function Editor({ store, session, refresh }: { store: DeckStore; session: Sessio
   };
 
   const add = (after = index) => {
+    setMakeError("");
     const s = blankSlide();
     store.change((d) => ({ ...d, slides: [...d.slides.slice(0, after + 1), s, ...d.slides.slice(after + 1)] }));
     open(s.id);
   };
   const copySlide = (s: Slide) => {
+    setMakeError("");
     const c = { ...s, id: crypto.randomUUID() };
     store.change((d) => ({ ...d, slides: d.slides.flatMap((x) => (x.id === s.id ? [x, c] : [x])) }));
     open(c.id);
   };
   const removeSlide = (s: Slide) => {
+    setMakeError("");
     const at = deck.slides.indexOf(s);
     store.change((d) => ({ ...d, slides: d.slides.filter((x) => x.id !== s.id) }));
     if (s.id === slide?.id) open((deck.slides[at + 1] ?? deck.slides[at - 1])?.id ?? "");
@@ -184,8 +229,8 @@ function Editor({ store, session, refresh }: { store: DeckStore; session: Sessio
       const field = (e.composedPath()[0] as HTMLElement)?.closest?.("input, textarea, select, [contenteditable]");
       const mod = e.metaKey || e.ctrlKey;
       if (showing !== null || document.querySelector("dialog[open]")) return;
-      if (mod && e.key.toLowerCase() === "z" && !field) { e.shiftKey ? store.redo() : store.undo(); e.preventDefault(); }
-      else if (mod && e.key.toLowerCase() === "d" && piece) { canvas.current?.duplicate(); e.preventDefault(); }
+      if (mod && e.key.toLowerCase() === "z" && !field && !generating) { e.shiftKey ? store.redo() : store.undo(); e.preventDefault(); }
+      else if (mod && e.key.toLowerCase() === "d" && piece && !field) { canvas.current?.duplicate(); e.preventDefault(); }
       else if (!field && !mod && !piece && (e.key === "PageDown" || e.key === "PageUp")) { const n = deck.slides[index + (e.key === "PageDown" ? 1 : -1)]; if (n) open(n.id); e.preventDefault(); }
     };
     const leave = (e: BeforeUnloadEvent) => { if (store.save !== "saved" && store.save !== "stale") { void store.flush(); e.preventDefault(); } };
@@ -193,7 +238,16 @@ function Editor({ store, session, refresh }: { store: DeckStore; session: Sessio
     addEventListener("beforeunload", leave);
     return () => { removeEventListener("keydown", key); removeEventListener("beforeunload", leave); };
   });
-  useEffect(() => () => { maker.current?.abort.abort(); stopRedesign.current?.abort(); void store.flush(); }, [store]);
+  useEffect(() => {
+    const save = () => { if (document.hidden && store.save === "unsaved") void store.flush(); };
+    document.addEventListener("visibilitychange", save);
+    return () => {
+      document.removeEventListener("visibilitychange", save);
+      maker.current?.abort.abort();
+      stopRedesign.current?.abort();
+      void store.flush();
+    };
+  }, [store]);
   useEffect(() => { document.title = `${deck.title} · CAIL Slides`; }, [deck.title]);
 
   const ready = useMemo(() => deck.slides.filter((s) => s.state === "ready"), [deck.slides]);
@@ -217,8 +271,10 @@ function Editor({ store, session, refresh }: { store: DeckStore; session: Sessio
   };
   const exportAs = async (what: "printPdf" | "saveHtml" | "savePptx") => {
     setProblem("");
+    if (running) return;
+    setResult("");
     setRunning("export");
-    try { await (await import("../export/files"))[what](store.deck, store.drawOptions()); } catch (e) { setProblem(`The file could not be made. ${messageOf(e)}`); } finally { setRunning(""); }
+    try { await (await import("../export/files"))[what](store.deck, store.drawOptions()); setResult(what === "printPdf" ? "Print view prepared." : "Download prepared."); } catch (e) { setProblem(`The file could not be made. ${messageOf(e)}`); } finally { setRunning(""); }
   };
   const assetUrl = useCallback((a: string) => `/slides/api/decks/${deck.id}/assets/${a}`, [deck.id]);
 
@@ -226,91 +282,97 @@ function Editor({ store, session, refresh }: { store: DeckStore; session: Sessio
     return <Show deck={{ ...deck, slides: ready }} assetUrl={assetUrl} at={showing} go={show} ask={false} onExit={() => { if (document.fullscreenElement) void document.exitFullscreen(); setShowing(null); open(ready[at.current]?.id ?? current); }} />;
 
   const busy = slide ? store.busy[slide.id] : undefined;
+  const editable = slide?.state === "ready" || Boolean(slide?.html);
+  const leave = async () => {
+    await store.flush();
+    if (store.save === "saved") go("/");
+  };
   return (
     <div className={`editor ${planning ? "planning" : ""}`}>
+      {!planning && <a className="skip" href="#slide-work" onClick={(e) => { e.preventDefault(); work.current?.focus(); }}>Skip to the slide</a>}
       <header className="bar">
-        <Button icon="back" kind="quiet" label="Your presentations" onClick={() => void store.flush().then(() => go("/"))} />
+        <Button icon="back" kind="quiet" label="Your presentations" onClick={() => void leave()} />
         <input className="deck-title" aria-label="Title of the presentation" value={deck.title} maxLength={200} onChange={(e) => store.change((d) => ({ ...d, title: e.target.value }), "title")} />
         <span className={`save ${store.save}`} role="status">{{ saved: "Saved", saving: "Saving…", unsaved: "Saving…", failed: "Not saved", stale: "Not saved" }[store.save]}</span>
-        <Button icon="undo" kind="quiet" label="Undo" disabled={!store.canUndo} onClick={store.undo} />
-        <Button icon="redo" kind="quiet" label="Redo" disabled={!store.canRedo} onClick={store.redo} />
-        <span className="grow" />
-        <Button kind="quiet" onClick={() => setDialog("sources")}>Sources{deck.sources.length ? ` (${deck.sources.length})` : ""}</Button>
-        {!planning && <>
-          <Menu label="Download" icon="download" kind="quiet">
-            <button type="button" onClick={() => void exportAs("savePptx")}><strong>PowerPoint</strong>Text and charts stay editable</button>
-            <button type="button" onClick={() => void exportAs("printPdf")}><strong>PDF</strong>Choose “Save as PDF” in the print window</button>
-            <button type="button" onClick={() => void exportAs("saveHtml")}><strong>Web page file</strong>Presents without a connection</button>
-          </Menu>
-          <Button icon="share" kind="quiet" onClick={() => setDialog("share")}>{deck.publicId ? "Public" : "Share"}</Button>
-          <Menu label="Present" icon="play" kind="main">
-            <button type="button" onClick={() => present(false)}><strong>Present</strong>Full screen, from this slide</button>
-            <button type="button" onClick={() => present(true)}><strong>Present with notes</strong>Notes, clock and next slide in a second window</button>
-          </Menu>
-        </>}
+        <div className="bar-actions">
+          <Button icon="undo" kind="quiet" label="Undo" disabled={generating || !store.canUndo} onClick={store.undo} />
+          <Button icon="redo" kind="quiet" label="Redo" disabled={generating || !store.canRedo} onClick={store.redo} />
+          <span className="grow" />
+          <Button kind="quiet" className="sources-btn" onClick={() => setDialog("sources")}>Sources{deck.sources.length ? ` (${deck.sources.length})` : ""}</Button>
+          {!planning && <>
+            <Menu label="Download" icon="download" kind="quiet" trigger={<span className="action-label">Download</span>}>
+              <button type="button" disabled={Boolean(running) || !ready.length} onClick={() => void exportAs("savePptx")}><strong>PowerPoint</strong>Text and charts stay editable</button>
+              <button type="button" disabled={Boolean(running) || !ready.length} onClick={() => void exportAs("printPdf")}><strong>PDF</strong>Choose “Save as PDF” in the print window</button>
+              <button type="button" disabled={Boolean(running) || !ready.length} onClick={() => void exportAs("saveHtml")}><strong>Web page file</strong>Presents without a connection</button>
+            </Menu>
+            <Button icon="share" kind="quiet" label={deck.publicId ? "Public" : "Share"} onClick={() => setDialog("share")}><span className="action-label">{deck.publicId ? "Public" : "Share"}</span></Button>
+            <Menu label="Present" icon="play" kind="main">
+              <button type="button" disabled={!ready.length} onClick={() => present(false)}><strong>Present</strong>Full screen, from this slide</button>
+              <button type="button" disabled={!ready.length} onClick={() => present(true)}><strong>Present with notes</strong>Notes, clock and next slide in a second window</button>
+            </Menu>
+          </>}
+        </div>
       </header>
       {store.save === "stale" && <div className="banner" role="alert">This presentation was changed in another window, so changes here can't be saved. <button type="button" className="link" onClick={() => location.reload()}>Load the newer one</button></div>}
       {store.save === "failed" && <div className="banner" role="alert">{store.saveMessage} <button type="button" className="link" onClick={() => void store.flush()}>Save now</button></div>}
       {problem && <div className="banner" role="alert">{problem} <button type="button" className="link" onClick={() => setProblem("")}>Dismiss</button></div>}
-      {running === "make" || running === "redesign" ? (
-        <div className="banner calm"><Working>{note || (running === "make" ? `Making the slides: ${ready.length} of ${deck.slides.length} ready. You can edit the finished ones now.` : `Redesigning: ${Object.keys(store.busy).length} at work, ${changes.length} done. Your originals are kept.`)}</Working><button type="button" className="link" onClick={() => { maker.current?.abort.abort(); stopRedesign.current?.abort(); }}>Stop</button></div>
-      ) : note ? <div className="banner calm"><Working>{note}…</Working></div>
-        : running === "export" ? <div className="banner calm"><Working>Making the file…</Working></div>
-        : !planning && unmade > 0 && deck.slides.some((s) => s.plan && s.state !== "ready") ? <div className="banner calm">{unmade} {unmade === 1 ? "slide is" : "slides are"} still to be made. <button type="button" className="link" onClick={() => void make()}>Continue</button></div> : null}
+      {running === "redesign" ? (
+        <div className="banner calm"><span role="status">{note || "Redesigning slides. You can review each change alongside the original."}</span><Button onClick={() => stopRedesign.current?.abort()}>Stop</Button></div>
+      ) : note ? <Working>{note}…</Working>
+        : running === "export" ? <Working>Making the file…</Working> : null}
+      {result && <div className="result"><span role="status">{result}</span><button type="button" className="link" onClick={() => setResult("")}>Dismiss</button></div>}
+      {!planning && (deck.generationStarted || deck.slides.some((s) => s.state !== "ready")) &&
+        <div className="progress-wrap" ref={progress} tabIndex={-1}>
+          <Progress deck={deck} review={() => setDialog("plan")} busy={store.busy} making={running === "make"} error={makeError} disabled={!model || blocked}
+            retry={() => void make()} stop={() => maker.current?.abort.abort()} open={(id) => { open(id); work.current?.focus(); }} />
+        </div>}
 
       {planning ? <Outline store={store} model={model} accept={accept} make={() => void make()} addBlank={() => add(-1)} /> : (
-        <div className="desk">
-          <nav className="rail" aria-label="Slides">
-            <ol>
-              {deck.slides.map((s, i) => (
-                <li key={s.id} className={s.id === slide?.id ? "on" : ""} draggable
-                  onDragStart={(e) => e.dataTransfer.setData("text/x-slide", s.id)}
-                  onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add("over"); }} onDragLeave={(e) => e.currentTarget.classList.remove("over")}
-                  onDrop={(e) => { e.preventDefault(); e.currentTarget.classList.remove("over"); const id = e.dataTransfer.getData("text/x-slide"); if (id) moveSlide(id, i); else void addImages([...e.dataTransfer.files].filter((f) => f.type.startsWith("image/")), s.id).then((a) => s.id === slide?.id && a.forEach(placeImage)); }}>
-                  <button type="button" className="thumb" aria-current={s.id === slide?.id ? "true" : undefined} onClick={() => open(s.id)}
-                    onKeyDown={(e) => { if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { moveSlide(s.id, Math.max(0, i + (e.key === "ArrowUp" ? -1 : 1))); e.preventDefault(); } }}>
-                    <span className="num">{i + 1}</span>
-                    {s.html ? <SlideView look={deck} slide={s} assets={deck.assets} assetUrl={assetUrl} width={148} label={`Slide ${i + 1}: ${s.title}`} /> : <span className={`todo ${s.state}`}>{s.state === "failed" ? "This slide failed. Continue to try again." : s.title || "Empty"}</span>}
-                    {store.busy[s.id] && <span className="tag"><span className="spin" />{store.busy[s.id]}</span>}
-                    {!store.busy[s.id] && s.state === "ready" && (openClaims(s.html) > 0 || s.flags.length > 0) && <span className="dot" title="Something to check" />}
-                  </button>
-                  {s.id === slide?.id && <span className="thumb-tools"><Button icon="copy" kind="quiet" label="Duplicate slide" onClick={() => copySlide(s)} /><Button icon="trash" kind="quiet" label="Delete slide" onClick={() => removeSlide(s)} /></span>}
-                </li>
-              ))}
-            </ol>
-            <Button icon="plus" onClick={() => add()}>Add slide</Button>
-          </nav>
+        <main className="desk">
+          <SlideNav deck={deck} index={index} busy={store.busy} locked={generating} assetUrl={assetUrl} open={open}
+            move={(id, to) => { setMakeError(""); moveSlide(id, to); }} copy={copySlide} remove={removeSlide} add={() => add()}
+            drop={(files, id) => void addImages(files, id).then((a) => id === slide?.id && a.forEach(placeImage))} />
 
-          <section className="work" aria-label="Slide">
-            <div className="tools" role="toolbar" aria-label="Add to the slide">
+          <section id="slide-work" className="work" aria-label="Slide" tabIndex={-1} ref={work}>
+            <h1 className="sr" aria-live="polite">Slide {index + 1} of {deck.slides.length}. {slide?.title}</h1>
+            {editable && <div className="tools" role="group" aria-label="Add to the slide">
               <Button icon="text" kind="quiet" onClick={() => canvas.current?.insert(newText())}>Text</Button>
               <Button icon="image" kind="quiet" onClick={() => { setPiece(null); setDialog("image"); }}>Image</Button>
               <Button icon="chart" kind="quiet" onClick={() => canvas.current?.insert(newChart())}>Chart</Button>
-              <Button icon="embed" kind="quiet" onClick={() => { setPiece(null); setDialog("embed"); }}>Video or web page</Button>
+              <Button className="wide-embed" icon="embed" kind="quiet" onClick={() => { setPiece(null); setDialog("embed"); }}>Video or web page</Button>
               <Menu label="More" kind="quiet">
+                <button className="narrow-embed" type="button" onClick={() => { setPiece(null); setDialog("embed"); }}>Video or web page</button>
                 <button type="button" onClick={() => canvas.current?.insert(newTable())}>Table</button>
                 <button type="button" onClick={() => canvas.current?.insert(newShape(false))}>Rectangle</button>
                 <button type="button" onClick={() => canvas.current?.insert(newShape(true))}>Circle</button>
                 <button type="button" onClick={() => canvas.current?.insert(newLine())}>Line</button>
               </Menu>
-            </div>
-            <Format canvas={canvas} selected={piece} vars={deck.vars} version={slide?.html ?? ""} />
+            </div>}
+            {editable && <Format canvas={canvas} selected={piece} vars={deck.vars} version={slide?.html ?? ""} />}
             <div className="stage" ref={stage} onPointerDown={(e) => e.target === e.currentTarget && setPiece(null)}>
               {slide && size.width > 0 && (
-                <div className={`sheet ${busy ? "busy" : ""}`} style={{ width, height: (width * H) / W }}>
-                  {slide.html || slide.state === "ready" ? <Canvas ref={canvas} store={store} slide={slide} width={width} selected={piece} select={setPiece} onFiles={(f) => void dropped(f)} onDouble={(p) => kindOf(p) === "image" && setDialog("image")} locked={false} />
-                    : <div className="planned"><h2>{slide.title}</h2><p>{slide.plan}</p></div>}
-                  {busy && <span className="tag"><span className="spin" />{busy}</span>}
+                <div className={`sheet ${!editable ? "waiting" : ""}`} style={{ width, height: (width * H) / W }}>
+                  {editable ? <Canvas ref={canvas} store={store} slide={slide} width={width} selected={piece} select={setPiece} onFiles={(f) => void dropped(f)} onDouble={(p) => kindOf(p) === "image" && setDialog("image")} locked={false} />
+                    : <div className="planned" tabIndex={0} role="region" aria-label="Planned slide">
+                      <strong>{slide.state === "failed" ? "Slide failed" : busy || "Unfinished slide"}</strong>
+                      <h2>{slide.title || `Slide ${index + 1}`}</h2><p>{slide.plan}</p>
+                    </div>}
+                  {busy && editable && <span className="tag">{busy}</span>}
                 </div>
               )}
               {!slide && <p className="quiet-text">There are no slides. <button type="button" className="link" onClick={() => add(-1)}>Add one</button></p>}
             </div>
+            {slide && editable && <details className="text-review">
+              <summary>Slide text</summary>
+              <SlideText slide={slide} assets={deck.assets} />
+            </details>}
             {slide && <label className="notes">Notes for the speaker<textarea value={slide.notes} placeholder="What you will say. Only you see this." onChange={(e) => store.patchSlide(slide.id, { notes: e.target.value }, `notes-${slide.id}`)} /></label>}
           </section>
 
           {slide && <Panel store={store} slide={slide} model={model} session={session} piece={piece} canvas={canvas} changes={changes} setChanges={setChanges} open={open} fail={fail} done={refresh} pickImage={() => setDialog("image")} editEmbed={() => setDialog("embed")} redesign={(ids, wish) => void redesign(ids, wish)} running={running !== ""} clear={() => setPiece(null)} />}
-        </div>
+        </main>
       )}
+      {dialog === "plan" && <PlanReview deck={deck} busy={store.busy} close={() => setDialog("")} />}
       {dialog === "image" && <ImageDialog deck={deck} assetUrl={assetUrl} upload={(f) => addImages(f)} pick={(a) => { placeImage(a); setDialog(""); }} onClose={() => setDialog("")} />}
       {dialog === "embed" && <EmbedDialog canvas={canvas} onClose={() => setDialog("")} />}
       {dialog === "share" && <ShareDialog store={store} onClose={() => setDialog("")} />}
